@@ -271,6 +271,11 @@ void Bridge::change_wifi(const std::string &ssid, const std::string &password) {
 }
 
 void Bridge::setup() {
+  cJSON_Hooks hooks{
+      .malloc_fn = [](size_t size) -> void * { return heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); },
+      .free_fn = heap_caps_free,
+  };
+  cJSON_InitHooks(&hooks);
   config = read_nvs("config");
   if (!valid_config(parse(config).get())) {
     auto defaults = parse(DEFAULT_CONFIG);

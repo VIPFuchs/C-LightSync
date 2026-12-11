@@ -20,7 +20,7 @@ Die AirPlay-Transport-Tasks liefern Audio an den vorhandenen Jitterpuffer. Die W
 
 Core 0 wertet die PCM-Daten per Fenster-FFT mit 2048 Samples aus. Die Analyse liefert 16 Frequenzbänder, Peak-Frequenz und -Amplitude, Pegel, Bass und einen Beat-Impuls mit Mindestabstand. Auswerteabstand ist mindestens 20 ms. AGC und Empfindlichkeit beeinflussen nur die Auswertung. Der Offset verzögert die Sound-Sync-Ausgabe um 0–1000 ms. Die Akustik benachbarter AirPlay-Lautsprecher lässt sich erst im Raum vergleichen. Kein PCM landet im Dateisystem.
 
-Core 1 führt lokale WLED-JSON-Aufgaben und Wiederholversuche aus. HTTP und MQTT sind separate ESP-IDF-Dienste. Diagnose und Datenpfad verwenden kurze Synchronisation und begrenzte Puffer.
+Core 1 führt lokale WLED-JSON-Aufgaben und Wiederholversuche aus. Die HTTP-Antwortpuffer und die daraus erzeugten JSON-Bäume liegen im PSRAM. Das hält den internen RAM für WLAN und AirPlay frei. HTTP und MQTT sind separate ESP-IDF-Dienste. Diagnose und Datenpfad verwenden kurze Synchronisation und begrenzte Puffer.
 
 ## Partymodus und Wiederherstellung
 

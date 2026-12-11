@@ -3,6 +3,7 @@
 #include "dashboard.h"
 #include <cstring>
 #include <esp_http_server.h>
+#include <esp_heap_caps.h>
 #include <esp_system.h>
 #include <esp_app_format.h>
 #include <esp_app_desc.h>
@@ -93,7 +94,12 @@ esp_err_t get(httpd_req_t *request) {
         httpd_query_key_value(query, "ip", ip, sizeof(ip)) != ESP_OK || !valid_target(ip))
       return invalid(request, "Ungültige lokale IPv4-Adresse");
     auto result = wled_catalog(ip);
-    return result.empty() ? httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "WLED nicht erreichbar") : send_json(request, result);
+    if (!result) return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "WLED nicht erreichbar");
+    std::unique_ptr<char, decltype(&cJSON_free)> encoded(cJSON_PrintUnformatted(result.get()), cJSON_free);
+    if (!encoded) return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Speicher für WLED-Katalog fehlt");
+    httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+    httpd_resp_set_type(request, "application/json");
+    return httpd_resp_sendstr(request, encoded.get());
   }
   if (uri == "/api/config") {
     auto root = parse(config_text());
@@ -118,6 +124,8 @@ esp_err_t get(httpd_req_t *request) {
     cJSON_AddBoolToObject(root.get(), "beat", frame.beat);
     cJSON_AddNumberToObject(root.get(), "uptime", esp_timer_get_time() / 1000000);
     cJSON_AddNumberToObject(root.get(), "free_heap", esp_get_free_heap_size());
+    cJSON_AddNumberToObject(root.get(), "free_internal", heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    cJSON_AddNumberToObject(root.get(), "largest_internal", heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
     auto *bands = cJSON_AddArrayToObject(root.get(), "bands");
     for (const auto bin : frame.bands) cJSON_AddItemToArray(bands, cJSON_CreateNumber(bin));
     return send_json(request, encode(root.get()));

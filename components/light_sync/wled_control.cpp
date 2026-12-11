@@ -8,6 +8,7 @@
 #include <vector>
 #include <cstring>
 #include <esp_http_client.h>
+#include <esp_heap_caps.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -19,20 +20,28 @@ namespace {
 constexpr size_t MAX_REPLY = 18 * 1024;
 struct CachedCatalog {
   int64_t fetched;
-  std::string json;
+  Json json;
 };
 std::mutex catalog_mutex;
 std::map<std::string, CachedCatalog> catalogs;
-struct Response { std::string body; bool overflow = false; };
+struct Response {
+  std::unique_ptr<char, decltype(&heap_caps_free)> buffer{
+      static_cast<char *>(heap_caps_malloc(MAX_REPLY + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)), heap_caps_free};
+  size_t used = 0;
+  bool overflow = false;
+};
+
+Json fetch_wled(const std::string &ip, const char *path, const std::string &body = "");
 
 esp_err_t response_event(esp_http_client_event_t *event) {
   if (event->event_id != HTTP_EVENT_ON_DATA) return ESP_OK;
   auto &reply = *static_cast<Response *>(event->user_data);
-  if (reply.body.size() + event->data_len > MAX_REPLY) {
+  if (event->data_len < 0 || size_t(event->data_len) > MAX_REPLY - reply.used) {
     reply.overflow = true;
     return ESP_FAIL;
   }
-  reply.body.append(static_cast<char *>(event->data), event->data_len);
+  std::memcpy(reply.buffer.get() + reply.used, event->data, event->data_len);
+  reply.used += event->data_len;
   return ESP_OK;
 }
 
@@ -61,7 +70,7 @@ const cJSON *option(const cJSON *zone, const cJSON *preset, const char *key) {
 }
 
 Json party_state(const std::string &ip, const cJSON *before, const cJSON *zone, const cJSON *preset) {
-  const auto catalog = parse(wled_catalog(ip));
+  const auto catalog = wled_catalog(ip);
   const auto *effects = field(catalog.get(), "effects");
   const auto *wanted = option(zone, preset, "effect");
   const cJSON *chosen = nullptr, *item;
@@ -150,7 +159,7 @@ void load_journal() {
 }
 
 bool restore(const std::string &ip, const Saved &record) {
-  const auto actual = parse(fetch_wled(ip, "/json/state"));
+  const auto actual = fetch_wled(ip, "/json/state");
   if (!actual) return false;
   const auto cleaned = writable_state(actual.get());
   const auto expected = parse(record.expected);
@@ -159,11 +168,11 @@ bool restore(const std::string &ip, const Saved &record) {
     ESP_LOGI("lightsync", "Keeping external changes on %s", ip.c_str());
     return true;
   }
-  return !fetch_wled(ip, "/json/state", record.before).empty();
+  return bool(fetch_wled(ip, "/json/state", record.before));
 }
 
 bool enter(const std::string &ip, uint16_t port, const cJSON *zone, const cJSON *preset) {
-  const auto state = parse(fetch_wled(ip, "/json/state"));
+  const auto state = fetch_wled(ip, "/json/state");
   if (!state || !cJSON_IsArray(field(state.get(), "seg"))) return false;
   const auto command = party_state(ip, state.get(), zone, preset);
   if (!command) return false;
@@ -179,8 +188,8 @@ bool enter(const std::string &ip, uint16_t port, const cJSON *zone, const cJSON 
     saved.erase(ip);
     return false;
   }
-  if (fetch_wled(ip, "/json/state", encode(command.get())).empty()) return false;
-  const auto after = parse(fetch_wled(ip, "/json/state"));
+  if (!fetch_wled(ip, "/json/state", encode(command.get()))) return false;
+  const auto after = fetch_wled(ip, "/json/state");
   if (after) record.expected = encode(writable_state(after.get()).get());
   record.port = port;
   record.active = true;
@@ -190,7 +199,7 @@ bool enter(const std::string &ip, uint16_t port, const cJSON *zone, const cJSON 
 
 void update_pause(const std::string &ip, Saved &record, bool pause, bool fade) {
   if (!record.active || record.expected.empty() || pause == !record.resume.empty()) return;
-  const auto current = parse(fetch_wled(ip, "/json/state"));
+  const auto current = fetch_wled(ip, "/json/state");
   const auto expected = parse(record.expected);
   if (!current || !expected || !cJSON_Compare(writable_state(current.get()).get(), expected.get(), true))
     return;
@@ -215,10 +224,10 @@ void update_pause(const std::string &ip, Saved &record, bool pause, bool fade) {
     if (!command) return;
     if (fade) cJSON_AddNumberToObject(command.get(), "tt", 10);
   }
-  if (fetch_wled(ip, "/json/state", encode(command.get())).empty()) return;
+  if (!fetch_wled(ip, "/json/state", encode(command.get()))) return;
   if (pause) record.resume = record.expected;
   else record.resume.clear();
-  const auto after = parse(fetch_wled(ip, "/json/state"));
+  const auto after = fetch_wled(ip, "/json/state");
   record.expected = after ? encode(writable_state(after.get()).get()) : "";
   persist();
 }
@@ -334,7 +343,7 @@ void controller_task(void *) {
       if (!reachability.empty()) {
         auto target = reachability.begin();
         std::advance(target, health_cursor++ % reachability.size());
-        target->second = !str(parse(fetch_wled(target->first, "/json/info")).get(), "ver").empty();
+        target->second = !str(fetch_wled(target->first, "/json/info").get(), "ver").empty();
       }
       reachable_devices.store(std::count_if(reachability.begin(), reachability.end(),
                                             [](const auto &item) { return item.second; }));
@@ -343,12 +352,11 @@ void controller_task(void *) {
     vTaskDelay(pdMS_TO_TICKS(100));
   }
 }
-}  // namespace
-
-std::string fetch_wled(const std::string &ip, const char *path, const std::string &body) {
+Json fetch_wled(const std::string &ip, const char *path, const std::string &body) {
   if (!valid_target(ip)) return {};
   const std::string url = "http://" + ip + path;
   Response reply;
+  if (!reply.buffer) return {};
   esp_http_client_config_t config{};
   config.url = url.c_str();
   config.timeout_ms = 2500;
@@ -369,25 +377,27 @@ std::string fetch_wled(const std::string &ip, const char *path, const std::strin
   esp_http_client_cleanup(handle);
   if (ret != ESP_OK || status < 200 || status >= 300 || reply.overflow) {
     ESP_LOGW("lightsync", "WLED %s %s: %s, HTTP %d, %u bytes%s", ip.c_str(), path,
-             esp_err_to_name(ret), status, unsigned(reply.body.size()), reply.overflow ? " (limit exceeded)" : "");
+             esp_err_to_name(ret), status, unsigned(reply.used), reply.overflow ? " (limit exceeded)" : "");
     return {};
   }
-  if (body.empty()) return std::move(reply.body);
-  const auto parsed = parse(reply.body);
-  return flag(parsed.get(), "success") || field(parsed.get(), "seg") ? std::move(reply.body) : std::string{};
+  reply.buffer.get()[reply.used] = '\0';
+  Json parsed(cJSON_ParseWithLengthOpts(reply.buffer.get(), reply.used + 1, nullptr, true));
+  if (!body.empty() && !flag(parsed.get(), "success") && !field(parsed.get(), "seg")) return {};
+  return parsed;
 }
+}  // namespace
 
-std::string wled_catalog(const std::string &ip) {
+Json wled_catalog(const std::string &ip) {
   if (!valid_target(ip)) return {};
   {
     std::lock_guard lock(catalog_mutex);
     const auto item = catalogs.find(ip);
-    if (item != catalogs.end() && esp_timer_get_time() - item->second.fetched < 60000000)
-      return item->second.json;
+    if (item != catalogs.end() && item->second.json && esp_timer_get_time() - item->second.fetched < 60000000)
+      return Json(cJSON_Duplicate(item->second.json.get(), true));
   }
   const auto dictionary = [&ip](const char *path, bool array) -> Json {
     for (unsigned attempt = 0; attempt < 2; ++attempt) {
-      auto data = parse(fetch_wled(ip, path));
+      auto data = fetch_wled(ip, path);
       if (array ? cJSON_IsArray(data.get()) : cJSON_IsObject(data.get())) return data;
       if (!attempt) vTaskDelay(pdMS_TO_TICKS(40));
     }
@@ -422,13 +432,12 @@ std::string wled_catalog(const std::string &ip) {
     cJSON_AddStringToObject(effect, "metadata", details.c_str());
     cJSON_AddItemToArray(filtered, effect);
   }
-  const auto encoded = encode(result.get());
-  if (cJSON_GetArraySize(filtered) && !encoded.empty()) {
+  if (cJSON_GetArraySize(filtered)) {
     std::lock_guard lock(catalog_mutex);
     if (catalogs.size() >= 16 && !catalogs.count(ip)) catalogs.erase(catalogs.begin());
-    catalogs[ip] = {esp_timer_get_time(), encoded};
+    catalogs[ip] = {esp_timer_get_time(), Json(cJSON_Duplicate(result.get(), true))};
   }
-  return encoded;
+  return result;
 }
 
 void start_wled_control() {

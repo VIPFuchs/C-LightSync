@@ -35,6 +35,5 @@ class Bridge;
 void start_ui(Bridge *bridge, const std::string &password);
 void update_mqtt(const cJSON *config);
 void publish_mqtt();
-std::string fetch_wled(const std::string &ip, const char *path, const std::string &body = "");
-std::string wled_catalog(const std::string &ip);
+Json wled_catalog(const std::string &ip);
 }  // namespace esphome::light_sync

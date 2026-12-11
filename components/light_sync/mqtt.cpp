@@ -23,8 +23,8 @@ constexpr Entity ENTITIES[] = {
 };
 esp_mqtt_client_handle_t client = nullptr;
 std::atomic<bool> online{false}, rediscover{false};
-std::string identity, root, availability, broker_description, last_catalog;
-Json options;
+std::string identity, root, availability, broker_description;
+Json options, last_catalog;
 uint64_t refresh_catalog_at = 0;
 
 bool is_kind(const Entity &e, const char *kind) { return std::string(e.kind) == kind; }
@@ -148,11 +148,10 @@ void refresh_options(const cJSON *cfg) {
   const cJSON *zone, *device;
   cJSON_ArrayForEach(zone, field(cfg, "zones")) {
     cJSON_ArrayForEach(device, field(zone, "devices")) {
-      auto next = wled_catalog(str(device, "ip"));
-      if (next.empty()) continue;
-      if (next == last_catalog) return;
-      last_catalog = std::move(next);
-      auto catalog = parse(last_catalog);
+      auto catalog = wled_catalog(str(device, "ip"));
+      if (!catalog) continue;
+      if (last_catalog && cJSON_Compare(catalog.get(), last_catalog.get(), true)) return;
+      last_catalog.reset(cJSON_Duplicate(catalog.get(), true));
       options.reset(cJSON_CreateObject());
       auto *effects = cJSON_AddArrayToObject(options.get(), "effect");
       const cJSON *item;
