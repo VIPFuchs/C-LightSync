@@ -12,13 +12,13 @@ Die Phasen beschreiben den Firmwarestand. Ein Hardwaretest ist jeweils zusätzli
 | 6 Webinterface | Dashboard auf dem ESP, Gerätesuche, Zonen, Effektparameter, Diagnose und Basisauthentifizierung implementiert. |
 | 7 Presets | Persistente Presets, Zonen-Overrides, Import/Export und Auswahl während des Streams implementiert. |
 | 8 MQTT | Discovery, Status, Schalter, Preset/Effekt/Palette, Regler und Neustart implementiert. HA-End-to-End-Test offen. |
-| 9 Konfiguration und OTA | WLAN-Captive-Portal, gesicherte Einstellungen, OTA per Dashboard oder ESPHome, Neustart und Werksreset implementiert. Flash- und OTA-Hardwaretest offen. |
+| 9 Konfiguration und OTA | WLAN-Captive-Portal, gesicherte Einstellungen, OTA per Dashboard oder ESPHome, Neustart und Werksreset implementiert. USB-Flash und Boot auf einem separaten N16R8 geprüft. WLAN-Einrichtung und OTA-Hardwaretest offen. |
 | 10 Integration | Build und Hosttests separat protokolliert. Multiroom, zwei Instanzen, LED-Reaktion, Strombedarf und Langzeitausführung sind auf Hardware zu prüfen. |
 
 ## Ergebnis des Builds 0.1.0
 
-- ESPHome 2026.11.1 und ESP-IDF 5.5.6. Erfolgreich kompiliert am 11.12.2026 um 19:08 Uhr.
-- App-Image 1.297.360 Byte. Statischer RAM 128.343 von 341.760 Byte. Die FFT-Arbeitsdaten werden beim Start im PSRAM angelegt.
+- ESPHome 2026.11.1 und ESP-IDF 5.5.6. Erfolgreich kompiliert am 11.12.2026 um 19:11 Uhr.
+- App-Image 1.297.504 Byte. Statischer RAM 128.343 von 341.760 Byte. Die FFT-Arbeitsdaten werden beim Start im PSRAM angelegt.
 - ESP32-S3-Header, 16-MB-Flashprofil, Factory-Partitionslayout und eingebetteter OTA-Digest geprüft.
 - Hosttests für Stille, vier Frequenzen bei 44,1 und 48 kHz, Beat-Erkennung, WLED-Effektflags und den 44-Byte-Paketvektor bestanden. JavaScript-Syntaxprüfung bestanden.
-- Auf dem angeschlossenen ESP und dem JBL-ESP wurde nichts geflasht. Die Laufzeittests für diese Firmware beginnen auf einem separaten N16R8.
+- Auf dem separaten N16R8 (COM9, 16 MB Flash und 8 MB PSRAM) per USB geflasht und Flash-Hash bestätigt. Serielle Startprüfung bestätigt Dashboard auf TCP 8080 sowie AirPlay- und RAOP-Dienste. Standort, WLAN und Audio-Stream sind noch offen. Der JBL-ESP wurde nicht geflasht.

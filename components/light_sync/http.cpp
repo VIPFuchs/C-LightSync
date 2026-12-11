@@ -13,6 +13,7 @@
 #include <mbedtls/base64.h>
 #include <lwip/sockets.h>
 #include "esphome/core/preferences.h"
+#include "esphome/core/log.h"
 
 namespace esphome::light_sync {
 namespace {
@@ -221,13 +222,18 @@ void start_ui(Bridge *bridge, const std::string &password) {
   basic = "Basic " + std::string(reinterpret_cast<char *>(encoded), size);
   httpd_config_t config = HTTPD_DEFAULT_CONFIG();
   config.server_port = 8080;
+  config.ctrl_port = 32772;  // Separate from the ESPHome captive portal.
   config.stack_size = 10000;
   config.uri_match_fn = httpd_uri_match_wildcard;
   config.max_open_sockets = 4;
   config.lru_purge_enable = true;
   config.recv_wait_timeout = 4;
   httpd_handle_t server;
-  if (httpd_start(&server, &config) != ESP_OK) return;
+  if (const auto status = httpd_start(&server, &config); status != ESP_OK) {
+    ESP_LOGE("lightsync", "Dashboard start failed: %s", esp_err_to_name(status));
+    return;
+  }
+  ESP_LOGI("lightsync", "Dashboard listening on TCP port %u", config.server_port);
   const httpd_uri_t root{.uri="/", .method=HTTP_GET, .handler=get, .user_ctx=nullptr};
   const httpd_uri_t read{.uri="/api/*", .method=HTTP_GET, .handler=get, .user_ctx=nullptr};
   const httpd_uri_t write{.uri="/api/*", .method=HTTP_POST, .handler=post, .user_ctx=nullptr};
