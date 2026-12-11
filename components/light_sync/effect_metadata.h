@@ -1,0 +1,22 @@
+#pragma once
+#include <string_view>
+
+namespace esphome::light_sync {
+
+// WLED /json/fxdata strips the name and '@' on some releases.
+// The flags follow slider, color and palette metadata in either representation.
+inline std::string_view effect_flags(std::string_view metadata) {
+  const size_t marker = metadata.find('@');
+  if (marker != metadata.npos) metadata.remove_prefix(marker + 1);
+  for (int field = 0; field < 3; ++field) {
+    const size_t next = metadata.find(';');
+    if (next == metadata.npos) return {};
+    metadata.remove_prefix(next + 1);
+  }
+  return metadata.substr(0, metadata.find(';'));
+}
+
+inline bool is_audio_effect(std::string_view flags) {
+  return flags.find_first_of("vf") != flags.npos;
+}
+}  // namespace esphome::light_sync

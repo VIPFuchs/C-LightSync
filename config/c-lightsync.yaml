@@ -1,0 +1,43 @@
+esphome:
+  name: c-lightsync
+  name_add_mac_suffix: true
+  friendly_name: C-LightSync
+  min_version: 2026.11.1
+  build_path: ../build/firmware
+esp32:
+  variant: esp32s3
+  cpu_frequency: 240MHz
+  flash_size: 16MB
+  flash_mode: dio
+  flash_frequency: 80MHz
+  framework:
+    type: esp-idf
+    version: 5.5.6
+psram:
+  mode: octal
+  speed: 80MHz
+logger:
+  hardware_uart: USB_SERIAL_JTAG
+  level: INFO
+wifi:
+  ap:
+    password: !secret ap_password
+  power_save_mode: none
+  reboot_timeout: 0s
+captive_portal:
+ota:
+  - platform: esphome
+    password: !secret ota_password
+external_components:
+  - source:
+      type: local
+      path: ../components
+    components: [airplay_receiver, light_sync]
+airplay_receiver:
+  id: airplay
+  name: C-LightSync
+  sample_rate: 44100
+  buffer_size: 1000000
+light_sync:
+  id: light_sync_bridge
+  admin_password: !secret ap_password

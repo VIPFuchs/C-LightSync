@@ -1,0 +1,24 @@
+# Entwicklungsstand
+
+Die Phasen beschreiben den Firmwarestand. Ein Hardwaretest ist jeweils zusätzlich in [TEST.md](docs/TEST.md) beschrieben.
+
+| Phase | Stand |
+| --- | --- |
+| 1 AirPlay 2 und PCM | Implementiert auf Grundlage des erprobten Ports. PCM-Abgriff am virtuellen Wiedergabepunkt. N16R8-Binärdatei kompiliert. Gemeinsames Streaming auf dem separaten N16R8 testen. |
+| 2 FFT und Auswertung | Implementiert. Host-Test für Sinus, Stille, Beat und zwei Abtastraten. |
+| 3 WLED UDP | Implementiert. 44-Byte-Testvektor im Host-Test. Multicast und Latenz am Zielgerät prüfen. |
+| 4 WLED JSON und Suche | Implementiert. Effektmetadaten gegen den Crown-Katalog abgeglichen. mDNS-Suche und Schreibpfad am Testgerät prüfen. |
+| 5 Partymodus | Automatische Aktivierung, Pause mit Einfrieren oder Ausblenden, NVS-Journal, Wiederanlauf und Schutz vor Überschreiben erkennbarer externer Änderungen implementiert. Hardwaretests offen. |
+| 6 Webinterface | Dashboard auf dem ESP, Gerätesuche, Zonen, Effektparameter, Diagnose und Basisauthentifizierung implementiert. |
+| 7 Presets | Persistente Presets, Zonen-Overrides, Import/Export und Auswahl während des Streams implementiert. |
+| 8 MQTT | Discovery, Status, Schalter, Preset/Effekt/Palette, Regler und Neustart implementiert. HA-End-to-End-Test offen. |
+| 9 Konfiguration und OTA | WLAN-Captive-Portal, gesicherte Einstellungen, OTA per Dashboard oder ESPHome, Neustart und Werksreset implementiert. Flash- und OTA-Hardwaretest offen. |
+| 10 Integration | Build und Hosttests separat protokolliert. Multiroom, zwei Instanzen, LED-Reaktion, Strombedarf und Langzeitausführung sind auf Hardware zu prüfen. |
+
+## Ergebnis des Builds 0.1.0
+
+- ESPHome 2026.11.1 und ESP-IDF 5.5.6. Erfolgreich kompiliert am 11.12.2026 um 19:08 Uhr.
+- App-Image 1.297.360 Byte. Statischer RAM 128.343 von 341.760 Byte. Die FFT-Arbeitsdaten werden beim Start im PSRAM angelegt.
+- ESP32-S3-Header, 16-MB-Flashprofil, Factory-Partitionslayout und eingebetteter OTA-Digest geprüft.
+- Hosttests für Stille, vier Frequenzen bei 44,1 und 48 kHz, Beat-Erkennung, WLED-Effektflags und den 44-Byte-Paketvektor bestanden. JavaScript-Syntaxprüfung bestanden.
+- Auf dem angeschlossenen ESP und dem JBL-ESP wurde nichts geflasht. Die Laufzeittests für diese Firmware beginnen auf einem separaten N16R8.

@@ -1,0 +1,401 @@
+#include "runtime.h"
+#include "effect_metadata.h"
+
+#include <algorithm>
+#include <map>
+#include <tuple>
+#include <vector>
+#include <cstring>
+#include <esp_http_client.h>
+#include <esp_timer.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include "esphome/components/network/util.h"
+#include "esphome/core/log.h"
+
+namespace esphome::light_sync {
+namespace {
+constexpr size_t MAX_REPLY = 18 * 1024;
+struct Response { std::string body; bool overflow = false; };
+
+esp_err_t response_event(esp_http_client_event_t *event) {
+  if (event->event_id != HTTP_EVENT_ON_DATA) return ESP_OK;
+  auto &reply = *static_cast<Response *>(event->user_data);
+  if (reply.body.size() + event->data_len > MAX_REPLY) {
+    reply.overflow = true;
+    return ESP_FAIL;
+  }
+  reply.body.append(static_cast<char *>(event->data), event->data_len);
+  return ESP_OK;
+}
+
+void copy_field(cJSON *out, const cJSON *item, const char *key) {
+  if (const auto *value = field(item, key)) cJSON_AddItemToObject(out, key, cJSON_Duplicate(value, true));
+}
+
+Json writable_state(const cJSON *state) {
+  Json result(cJSON_CreateObject());
+  for (auto *key : {"on", "bri", "transition", "mainseg", "nl", "udpn", "lor"}) copy_field(result.get(), state, key);
+  auto *segments = cJSON_AddArrayToObject(result.get(), "seg");
+  const cJSON *segment;
+  cJSON_ArrayForEach(segment, field(state, "seg")) {
+    auto *entry = cJSON_CreateObject();
+    for (auto *key : {"id", "n", "start", "stop", "startY", "stopY", "grp", "spc", "of", "on", "frz", "bri",
+                      "cct", "col", "fx", "sx", "ix", "pal", "c1", "c2", "c3", "sel", "rev", "mi", "rY", "mY",
+                      "tp", "o1", "o2", "o3", "si", "m12"}) copy_field(entry, segment, key);
+    cJSON_AddItemToArray(segments, entry);
+  }
+  return result;
+}
+
+const cJSON *option(const cJSON *zone, const cJSON *preset, const char *key) {
+  if (const auto *override_ = field(zone, key)) return override_;
+  return field(preset, key);
+}
+
+Json party_state(const std::string &ip, const cJSON *before, const cJSON *zone, const cJSON *preset) {
+  const auto catalog = parse(wled_catalog(ip));
+  const auto *effects = field(catalog.get(), "effects");
+  const auto *wanted = option(zone, preset, "effect");
+  const cJSON *chosen = nullptr, *item;
+  cJSON_ArrayForEach(item, effects) {
+    if (!chosen && str(item, "flags").find('2') == std::string::npos) chosen = item;
+    if (cJSON_IsString(wanted) && str(item, "name") == wanted->valuestring) { chosen = item; break; }
+  }
+  if (!chosen) return {};
+  const int effect = integer(chosen, "id", -1);
+  if (effect < 0) return {};
+  Json result(cJSON_CreateObject());
+  cJSON_AddBoolToObject(result.get(), "on", true);
+  cJSON_AddNumberToObject(result.get(), "tt", 5);
+  const auto *brightness = option(zone, preset, "brightness");
+  cJSON_AddNumberToObject(result.get(), "bri", cJSON_IsNumber(brightness) ? std::clamp(brightness->valueint, 1, 255) : 128);
+  auto *segments = cJSON_AddArrayToObject(result.get(), "seg");
+  cJSON_ArrayForEach(item, field(before, "seg")) {
+    auto *entry = cJSON_CreateObject();
+    copy_field(entry, item, "id");
+    cJSON_AddBoolToObject(entry, "on", true);
+    cJSON_AddBoolToObject(entry, "frz", false);
+    cJSON_AddNumberToObject(entry, "fx", effect);
+    const auto *palette = option(zone, preset, "palette");
+    if (cJSON_IsString(palette)) {
+      const auto *list = field(catalog.get(), "palettes");
+      for (int i = 0; i < cJSON_GetArraySize(list); ++i) {
+        const auto *name = cJSON_GetArrayItem(list, i);
+        if (cJSON_IsString(name) && std::strcmp(name->valuestring, palette->valuestring) == 0) {
+          cJSON_AddNumberToObject(entry, "pal", i);
+          break;
+        }
+      }
+    }
+    cJSON_AddNumberToObject(entry, "bri", 255);
+    for (const auto &[key, dest, fallback, min, max] :
+         {std::tuple{"speed", "sx", 100, 0, 255},
+          {"intensity", "ix", 128, 0, 255}, {"c1", "c1", -1, 0, 255},
+          {"c2", "c2", -1, 0, 255}, {"c3", "c3", -1, 0, 31}}) {
+      const auto *value = option(zone, preset, key);
+      const int requested = cJSON_IsNumber(value) ? value->valueint : fallback;
+      if (requested >= 0) cJSON_AddNumberToObject(entry, dest, std::clamp(requested, min, max));
+    }
+    for (auto *key : {"o1", "o2", "o3"}) {
+      const auto *v = option(zone, preset, key);
+      if (cJSON_IsBool(v)) cJSON_AddBoolToObject(entry, key, cJSON_IsTrue(v));
+    }
+    const auto *color = option(zone, preset, "color");
+    if (cJSON_IsString(color) && std::strlen(color->valuestring) == 6 &&
+        std::strspn(color->valuestring, "0123456789abcdefABCDEF") == 6) {
+      auto *colors = cJSON_AddArrayToObject(entry, "col");
+      cJSON_AddItemToArray(colors, cJSON_CreateString(color->valuestring));
+    }
+    cJSON_AddItemToArray(segments, entry);
+  }
+  return cJSON_GetArraySize(segments) ? std::move(result) : Json{};
+}
+
+struct Saved {
+  std::string before;
+  std::string expected;
+  uint16_t port = 0;
+  bool active = false;
+  std::string resume;
+};
+std::map<std::string, Saved> saved;
+
+bool persist() {
+  Json all(cJSON_CreateObject());
+  for (const auto &[ip, record] : saved) {
+    auto *item = cJSON_AddObjectToObject(all.get(), ip.c_str());
+    cJSON_AddStringToObject(item, "before", record.before.c_str());
+    cJSON_AddStringToObject(item, "expected", record.expected.c_str());
+  }
+  return write_nvs("journal", saved.empty() ? "" : encode(all.get()));
+}
+
+void load_journal() {
+  const auto value = parse(read_nvs("journal"));
+  const cJSON *item;
+  cJSON_ArrayForEach(item, value.get()) {
+    if (!item->string || !valid_target(item->string)) continue;
+    auto before = str(item, "before");
+    if (before.empty() || !parse(before)) continue;
+    saved.emplace(item->string, Saved{std::move(before), str(item, "expected")});
+  }
+}
+
+bool restore(const std::string &ip, const Saved &record) {
+  const auto actual = parse(fetch_wled(ip, "/json/state"));
+  if (!actual) return false;
+  const auto cleaned = writable_state(actual.get());
+  const auto expected = parse(record.expected);
+  // A changed device is left under manual control instead of overwriting it.
+  if (expected && !cJSON_Compare(cleaned.get(), expected.get(), true)) {
+    ESP_LOGI("lightsync", "Keeping external changes on %s", ip.c_str());
+    return true;
+  }
+  return !fetch_wled(ip, "/json/state", record.before).empty();
+}
+
+bool enter(const std::string &ip, uint16_t port, const cJSON *zone, const cJSON *preset) {
+  const auto state = parse(fetch_wled(ip, "/json/state"));
+  if (!state || !cJSON_IsArray(field(state.get(), "seg"))) return false;
+  const auto command = party_state(ip, state.get(), zone, preset);
+  if (!command) return false;
+  auto &record = saved[ip];
+  const auto clean = writable_state(state.get());
+  if (integer(state.get(), "pl", -1) >= 0) {
+    // WLED cannot resume a running playlist at its exact previous position.
+    saved.erase(ip);
+    return false;
+  }
+  record.before = encode(clean.get());
+  if (!persist()) {
+    saved.erase(ip);
+    return false;
+  }
+  if (fetch_wled(ip, "/json/state", encode(command.get())).empty()) return false;
+  const auto after = parse(fetch_wled(ip, "/json/state"));
+  if (after) record.expected = encode(writable_state(after.get()).get());
+  record.port = port;
+  record.active = true;
+  persist();
+  return true;
+}
+
+void update_pause(const std::string &ip, Saved &record, bool pause, bool fade) {
+  if (!record.active || record.expected.empty() || pause == !record.resume.empty()) return;
+  const auto current = parse(fetch_wled(ip, "/json/state"));
+  const auto expected = parse(record.expected);
+  if (!current || !expected || !cJSON_Compare(writable_state(current.get()).get(), expected.get(), true))
+    return;
+  Json command;
+  if (pause) {
+    command.reset(cJSON_CreateObject());
+    if (fade) {
+      cJSON_AddNumberToObject(command.get(), "bri", 1);
+      cJSON_AddNumberToObject(command.get(), "tt", 15);
+    } else {
+      auto *segments = cJSON_AddArrayToObject(command.get(), "seg");
+      const cJSON *item;
+      cJSON_ArrayForEach(item, field(expected.get(), "seg")) {
+        auto *entry = cJSON_CreateObject();
+        copy_field(entry, item, "id");
+        cJSON_AddBoolToObject(entry, "frz", true);
+        cJSON_AddItemToArray(segments, entry);
+      }
+    }
+  } else {
+    command = parse(record.resume);
+    if (!command) return;
+    if (fade) cJSON_AddNumberToObject(command.get(), "tt", 10);
+  }
+  if (fetch_wled(ip, "/json/state", encode(command.get())).empty()) return;
+  if (pause) record.resume = record.expected;
+  else record.resume.clear();
+  const auto after = parse(fetch_wled(ip, "/json/state"));
+  record.expected = after ? encode(writable_state(after.get()).get()) : "";
+  persist();
+}
+
+bool still_requested() {
+  return connected.load() && !suppress_party.load() && (automatic.load() || manual.load());
+}
+
+void controller_task(void *) {
+  load_journal();
+  std::string old_config;
+  Json cfg;
+  bool party = false;
+  uint64_t next_attempt = 0, next_mqtt = 0, next_health = 0;
+  bool old_paused = false;
+  std::map<std::string, bool> reachability;
+  size_t health_cursor = 0;
+  for (;;) {
+    auto text = config_text();
+    const bool changed = text != old_config;
+    bool lighting_changed = false;
+    if (changed) {
+      auto next = parse(text);
+      const auto lighting_keys = {"zones", "port", "presets", "default_preset"};
+      for (auto *key : lighting_keys)
+        lighting_changed |= encode(field(cfg.get(), key)) != encode(field(next.get(), key));
+      const bool automatic_changed = flag(cfg.get(), "automatic", true) != flag(next.get(), "automatic", true);
+      old_config = std::move(text);
+      cfg = std::move(next);
+      automatic.store(flag(cfg.get(), "automatic", true));
+      use_agc.store(flag(cfg.get(), "agc", true));
+      gain_percent.store(integer(cfg.get(), "gain", 100));
+      offset_ms.store(integer(cfg.get(), "offset_ms", 0));
+      update_mqtt(cfg.get());
+      next_attempt = 0;
+      if (automatic_changed) suppress_party.store(false);
+      if (lighting_changed) {
+        for (auto &[ip, record] : saved) record.active = false;
+        reachability.clear();
+        const cJSON *zone, *device;
+        cJSON_ArrayForEach(zone, field(cfg.get(), "zones")) {
+          cJSON_ArrayForEach(device, field(zone, "devices")) reachability.emplace(str(device, "ip"), false);
+        }
+        health_cursor = 0;
+      }
+    }
+    const auto now = uint64_t(esp_timer_get_time());
+    const auto last = last_pcm_ms.load();
+    const auto gap = last ? uint32_t(now / 1000) - last : UINT32_MAX;
+    const bool playing = connected.load() && gap < 250;
+    playback_active.store(playing);
+    const bool wanted = still_requested() && (playing || (party && gap < 300000));
+    if (wanted != party) next_attempt = 0;
+    party = wanted;
+    const bool paused = party && !playing && gap >= unsigned(integer(cfg.get(), "pause_ms", 3000));
+    const bool fade = str(cfg.get(), "pause") == "fade";
+    fading.store(paused && fade);
+    if (paused != old_paused) next_attempt = 0;
+    old_paused = paused;
+    if (!party || lighting_changed)
+      for (auto &slot : ports) slot.store(0);
+
+    if (network::is_connected() && now >= next_attempt) {
+      next_attempt = now + 5000000;
+      for (auto it = saved.begin(); it != saved.end();) {
+        if ((!party || !it->second.active) && restore(it->first, it->second)) {
+          it = saved.erase(it);
+          persist();
+        } else {
+          ++it;
+        }
+      }
+      if (party && still_requested()) {
+        const cJSON *preset = nullptr, *item;
+        const auto name = str(cfg.get(), "default_preset");
+        cJSON_ArrayForEach(item, field(cfg.get(), "presets")) {
+          if (str(item, "name") == name) { preset = item; break; }
+        }
+        const cJSON *zone;
+        cJSON_ArrayForEach(zone, field(cfg.get(), "zones")) {
+          if (!flag(zone, "enabled", true) || !preset) continue;
+          const auto port = static_cast<uint16_t>(integer(zone, "port", integer(cfg.get(), "port", 11988)));
+          const auto *override_ = field(field(preset, "zones"), str(zone, "name").c_str());
+          cJSON_ArrayForEach(item, field(zone, "devices")) {
+            if (!still_requested()) break;
+            auto ip = str(item, "ip");
+            if (!saved.count(ip)) enter(ip, port, override_, preset);
+          }
+        }
+      }
+      int active = 0, restoring = 0;
+      std::array<uint16_t, 9> wanted{};
+      size_t count = 0;
+      for (const auto &[ip, record] : saved) {
+        if (!party || !record.active) { ++restoring; continue; }
+        ++active;
+        if (count < wanted.size() && std::find(wanted.begin(), wanted.begin() + count, record.port) == wanted.begin() + count)
+          wanted[count++] = record.port;
+      }
+      if (party && still_requested()) {
+        for (auto &[ip, record] : saved) {
+          if (!still_requested()) break;
+          update_pause(ip, record, paused, fade);
+        }
+        for (size_t i = 0; i < ports.size(); ++i) ports[i].store(wanted[i]);
+      }
+      selected_devices.store(active);
+      pending_restores.store(restoring);
+    }
+    if (!network::is_connected()) reachable_devices.store(0);
+    else if (now >= next_health) {
+      next_health = now + 2500000;
+      if (!reachability.empty()) {
+        auto target = reachability.begin();
+        std::advance(target, health_cursor++ % reachability.size());
+        target->second = !str(parse(fetch_wled(target->first, "/json/info")).get(), "ver").empty();
+      }
+      reachable_devices.store(std::count_if(reachability.begin(), reachability.end(),
+                                            [](const auto &item) { return item.second; }));
+    }
+    if (now >= next_mqtt) { next_mqtt = now + 1000000; publish_mqtt(); }
+    vTaskDelay(pdMS_TO_TICKS(100));
+  }
+}
+}  // namespace
+
+std::string fetch_wled(const std::string &ip, const char *path, const std::string &body) {
+  if (!valid_target(ip)) return {};
+  const std::string url = "http://" + ip + path;
+  Response reply;
+  esp_http_client_config_t config{};
+  config.url = url.c_str();
+  config.timeout_ms = 1050;
+  config.disable_auto_redirect = true;
+  config.event_handler = response_event;
+  config.user_data = &reply;
+  auto handle = esp_http_client_init(&config);
+  if (!handle) return {};
+  if (!body.empty()) {
+    esp_http_client_set_method(handle, HTTP_METHOD_POST);
+    esp_http_client_set_header(handle, "Content-Type", "application/json");
+    esp_http_client_set_post_field(handle, body.c_str(), body.size());
+  }
+  const auto ret = esp_http_client_perform(handle);
+  const int status = esp_http_client_get_status_code(handle);
+  esp_http_client_cleanup(handle);
+  if (ret != ESP_OK || status < 200 || status >= 300 || reply.overflow) return {};
+  if (body.empty()) return std::move(reply.body);
+  const auto parsed = parse(reply.body);
+  return flag(parsed.get(), "success") || field(parsed.get(), "seg") ? std::move(reply.body) : std::string{};
+}
+
+std::string wled_catalog(const std::string &ip) {
+  const auto info = parse(fetch_wled(ip, "/json/info"));
+  const auto effects = parse(fetch_wled(ip, "/json/effects"));
+  const auto meta = parse(fetch_wled(ip, "/json/fxdata"));
+  const auto palettes = parse(fetch_wled(ip, "/json/palettes"));
+  if (str(info.get(), "ver").empty() || !cJSON_IsArray(effects.get())) return {};
+  Json result(cJSON_CreateObject());
+  copy_field(result.get(), info.get(), "name");
+  copy_field(result.get(), info.get(), "ver");
+  copy_field(result.get(), info.get(), "mac");
+  if (palettes) cJSON_AddItemToObject(result.get(), "palettes", cJSON_Duplicate(palettes.get(), true));
+  auto *filtered = cJSON_AddArrayToObject(result.get(), "effects");
+  for (int i = 0; i < cJSON_GetArraySize(effects.get()); ++i) {
+    const auto *entry = cJSON_GetArrayItem(effects.get(), i);
+    const auto *descr = cJSON_GetArrayItem(meta.get(), i);
+    if (!cJSON_IsString(entry)) continue;
+    const std::string entry_text = entry->valuestring;
+    const std::string details = cJSON_IsString(descr) ? descr->valuestring : entry_text;
+    const auto flags = effect_flags(details);
+    if (!is_audio_effect(flags)) continue;
+    auto *effect = cJSON_CreateObject();
+    cJSON_AddNumberToObject(effect, "id", i);
+    cJSON_AddStringToObject(effect, "name", entry_text.substr(0, entry_text.find('@')).c_str());
+    cJSON_AddStringToObject(effect, "flags", std::string(flags).c_str());
+    cJSON_AddStringToObject(effect, "metadata", details.c_str());
+    cJSON_AddItemToArray(filtered, effect);
+  }
+  return encode(result.get());
+}
+
+void start_wled_control() {
+  if (xTaskCreatePinnedToCore(controller_task, "lightsync_wled", 8192, nullptr, 2, nullptr, 1) != pdPASS)
+    ESP_LOGE("lightsync", "WLED control task could not be started");
+}
+}  // namespace esphome::light_sync

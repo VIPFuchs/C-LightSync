@@ -1,0 +1,8 @@
+config/secrets.yaml
+config/.esphome/
+.esphome/
+build/
+artifacts/
+private/
+__pycache__/
+.venv/
