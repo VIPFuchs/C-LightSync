@@ -11,25 +11,29 @@
 #include <esp_ota_ops.h>
 #include <esp_timer.h>
 #include <mdns.h>
-#include <mbedtls/base64.h>
+
 #include <lwip/sockets.h>
 #include "esphome/core/preferences.h"
+#include "esphome/core/application.h"
+#include "esphome/components/network/util.h"
 #include "esphome/core/log.h"
 
 namespace esphome::light_sync {
 namespace {
-std::string basic;
 Bridge *wifi_manager;
-bool authorized(httpd_req_t *request) {
+httpd_handle_t dashboard_server = nullptr;
+int64_t next_start = 0;
+
+bool valid_web_host(httpd_req_t *request) {
+  // Restrict browser requests to this device's own addresses.
   char header[128]{};
-  const auto status = httpd_req_get_hdr_value_str(request, "Authorization", header, sizeof(header));
-  unsigned difference = std::strlen(header) ^ basic.size();
-  for (size_t i = 0; i < basic.size(); ++i) difference |= uint8_t(header[i]) ^ uint8_t(basic[i]);
-  if (status == ESP_OK && difference == 0) return true;
-  httpd_resp_set_status(request, "401 Unauthorized");
-  httpd_resp_set_hdr(request, "WWW-Authenticate", "Basic realm=\"C-LightSync\"");
-  httpd_resp_sendstr(request, "Anmeldung erforderlich");
-  return false;
+  if (httpd_req_get_hdr_value_str(request, "Host", header, sizeof(header)) != ESP_OK) return false;
+  std::string host(header);
+  if (host.ends_with(":80")) host.resize(host.size() - 3);
+  const auto url = local_url();
+  return host == url.substr(7, url.size() - 8) ||
+         host == std::string(App.get_name().c_str()) + ".local" ||
+         host == std::string(App.get_name().c_str());
 }
 
 esp_err_t send_json(httpd_req_t *request, const std::string &text) {
@@ -80,7 +84,7 @@ esp_err_t discover(httpd_req_t *request) {
 }
 
 esp_err_t get(httpd_req_t *request) {
-  if (!authorized(request)) return ESP_OK;
+  if (!valid_web_host(request)) return httpd_resp_send_err(request, HTTPD_403_FORBIDDEN, "Dashboard-Adresse ungültig");
   const std::string uri = request->uri;
   if (uri == "/") {
     httpd_resp_set_type(request, "text/html; charset=utf-8");
@@ -182,7 +186,7 @@ esp_err_t ota_upload(httpd_req_t *request) {
 }
 
 esp_err_t post(httpd_req_t *request) {
-  if (!authorized(request)) return ESP_OK;
+  if (!valid_web_host(request)) return httpd_resp_send_err(request, HTTPD_403_FORBIDDEN, "Dashboard-Adresse ungültig");
   const std::string uri = request->uri;
   if (uri == "/api/ota") return ota_upload(request);
   const auto data = parse(body(request));
@@ -222,23 +226,27 @@ esp_err_t post(httpd_req_t *request) {
 }
 }  // namespace
 
-void start_ui(Bridge *bridge, const std::string &password) {
-  wifi_manager = bridge;
-  const std::string identity = "admin:" + password;
-  unsigned char encoded[90];
-  size_t size = 0;
-  if (mbedtls_base64_encode(encoded, sizeof(encoded), &size,
-                            reinterpret_cast<const unsigned char *>(identity.data()), identity.size()) != 0) return;
-  basic = "Basic " + std::string(reinterpret_cast<char *>(encoded), size);
+void init_ui(Bridge *bridge) { wifi_manager = bridge; }
+
+void maintain_ui() {
+  // The ESPHome Wi-Fi setup portal owns port 80 while its access point is running.
+  if (!network::is_connected()) {
+    if (dashboard_server && httpd_stop(dashboard_server) == ESP_OK) dashboard_server = nullptr;
+    next_start = 0;
+    return;
+  }
+  const int64_t now = esp_timer_get_time();
+  if (dashboard_server || now < next_start) return;
+  next_start = now + 2000000;
   httpd_config_t config = HTTPD_DEFAULT_CONFIG();
-  config.server_port = 8080;
+  config.server_port = 80;
   config.ctrl_port = 32772;  // Separate from the ESPHome captive portal.
   config.stack_size = 10000;
   config.uri_match_fn = httpd_uri_match_wildcard;
   config.max_open_sockets = 4;
   config.lru_purge_enable = true;
   config.recv_wait_timeout = 4;
-  httpd_handle_t server;
+  httpd_handle_t server = nullptr;
   if (const auto status = httpd_start(&server, &config); status != ESP_OK) {
     ESP_LOGE("lightsync", "Dashboard start failed: %s", esp_err_to_name(status));
     return;
@@ -250,5 +258,6 @@ void start_ui(Bridge *bridge, const std::string &password) {
   httpd_register_uri_handler(server, &root);
   httpd_register_uri_handler(server, &read);
   httpd_register_uri_handler(server, &write);
+  dashboard_server = server;
 }
 }  // namespace esphome::light_sync

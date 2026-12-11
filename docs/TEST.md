@@ -13,7 +13,7 @@ python tests/ui_syntax.py
 ## Am separaten N16R8
 
 1. Flash- und PSRAM-Kennung prüfen. Image auf das Testboard flashen und den ersten Start am USB-Log verfolgen.
-2. WLAN per AP einrichten. Dashboard öffnen, Login prüfen und den AirPlay-Namen im iPhone bestätigen.
+2. WLAN per AP einrichten. Dashboard unter der normalen IP-Adresse ohne Anmeldung öffnen und den AirPlay-Namen im iPhone bestätigen.
 3. C-LightSync und einen gewöhnlichen AirPlay-2-Lautsprecher gleichzeitig auswählen. PTP-Lock, durchgehenden Ton am echten Lautsprecher und einen laufenden Audiopegel auf C-LightSync bestätigen.
 4. Eine WLED-Testzone auf den gewählten Port setzen. WLED mDNS-Suche und manuellen Geräteimport prüfen. Bias zuerst mit einem Metronom beurteilen und nötigenfalls den Offset in kleinen Schritten erhöhen.
 5. Lichtzustand vor Party protokollieren. Aktivierung, Pause und Fortsetzen prüfen. Preset wechseln. Verbindung beenden und Zustand vergleichen. Danach Kabelziehen, WLED-Netzwerkunterbruch und manuelle Eingriffe testen.

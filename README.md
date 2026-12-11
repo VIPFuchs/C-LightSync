@@ -7,11 +7,11 @@ AirPlay 2 to WLED Bridge für den ESP32-S3 N16R8. Der Empfänger analysiert Musi
 1. Einen separaten **ESP32-S3 N16R8** mit 16 MB Flash und 8 MB Octal-PSRAM per USB verbinden.
 2. Eigenen Build erstellen oder die lokale Factory-Datei verwenden. Die 16-MB-Partitionierung ist Teil der Factory-Datei.
 3. WLAN über den ESPHome-Einrichtungs-Access-Point oder Improv über USB einrichten. Das Zugangspasswort steht lokal in `config/secrets.yaml`.
-4. Im LAN `http://c-lightsync-<MAC-Endung>.local:8080/` öffnen. Benutzername ist `admin`, Passwort ist das Einrichtungs-AP-Passwort. Alternativ die per DHCP vergebene IP mit Port 8080 verwenden.
+4. Im LAN `http://c-lightsync-<MAC-Endung>.local/` oder die per DHCP vergebene IPv4-Adresse öffnen. Das Dashboard ist auf dem normalen HTTP-Port ohne Anmeldung erreichbar.
 5. Die WLED-Geräte per Suche oder IPv4 hinzufügen und einer Lichtzone zuweisen. In WLED Audio Reactive und **Receive** für den Port der Zone aktivieren. Für Crown und Candyman getrennte Ports einstellen.
 6. Ein Preset wählen und C-LightSync zu den AirPlay-2-Zielen auf dem iPhone hinzufügen. Das Dashboard zeigt Verbindung, Wiedergabe, Spektrum und aktive Controller.
 
-Für Einrichtung und OTA das lokale, vertrauenswürdige Netz verwenden. Das Dashboard verwendet HTTP mit Basic-Authentifizierung. WLAN, MQTT und OTA-Zugangsdaten gehören nicht ins Git. Die Firmware enthält das AP- und OTA-Passwort des Builds.
+Für Einrichtung und OTA das lokale, vertrauenswürdige Netz verwenden. Das Dashboard verwendet HTTP und ist im lokalen Netz ohne Anmeldung bedienbar. WLAN, MQTT und OTA-Zugangsdaten gehören nicht ins Git. Die Firmware enthält das AP- und OTA-Passwort des Builds.
 
 Im Dashboard unter **System** lassen sich zwei Musikoptionen aktivieren. Der individuelle AirPlay-Lautstärkeregler kann die WLED-Effektintensität steuern. Die eingestellte Helligkeit wird dabei nicht verändert. Der Effektwechsel pro Sitzung wählt einen anderen audioreaktiven Effekt. Während einer Pause oder beim Titelwechsel bleibt der Effekt erhalten.
 

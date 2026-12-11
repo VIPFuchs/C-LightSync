@@ -329,6 +329,7 @@ void controller_task(void *) {
   std::map<std::string, bool> reachability;
   size_t health_cursor = 0;
   for (;;) {
+    maintain_ui();
     auto text = config_text();
     const bool changed = text != old_config;
     bool lighting_changed = false;

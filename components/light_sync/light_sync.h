@@ -11,11 +11,8 @@ class Bridge : public Component {
  public:
   void setup() override;
   void change_wifi(const std::string &ssid, const std::string &password);
-  void set_admin_password(const std::string &value) { admin_password_ = value; }
   float get_setup_priority() const override { return setup_priority::AFTER_WIFI + 1; }
 
- private:
-  std::string admin_password_;
 };
 
 std::string airplay_name();

@@ -231,7 +231,7 @@ std::string device_id() {
 std::string local_url() {
   char ip[48];
   network::get_ip_addresses()[0].str_to(ip);
-  return std::string("http://") + ip + ":8080/";
+  return std::string("http://") + ip + "/";
 }
 
 std::string airplay_name() {
@@ -310,7 +310,7 @@ void Bridge::setup() {
     this->mark_failed();
     return;
   }
+  init_ui(this);
   start_wled_control();
-  start_ui(this, admin_password_);
 }
 }  // namespace esphome::light_sync

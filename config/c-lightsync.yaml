@@ -41,4 +41,3 @@ airplay_receiver:
   buffer_size: 1000000
 light_sync:
   id: light_sync_bridge
-  admin_password: !secret ap_password
