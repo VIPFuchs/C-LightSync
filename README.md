@@ -6,7 +6,7 @@ AirPlay 2 to WLED Bridge für den ESP32-S3 N16R8. Der Empfänger analysiert Musi
 
 1. Einen separaten **ESP32-S3 N16R8** mit 16 MB Flash und 8 MB Octal-PSRAM per USB verbinden.
 2. Eigenen Build erstellen oder die lokale Factory-Datei verwenden. Die 16-MB-Partitionierung ist Teil der Factory-Datei.
-3. Am ESPHome-Einrichtungs-Access-Point die WLAN-Daten eingeben. Das Zugangspasswort steht lokal in `config/secrets.yaml`.
+3. WLAN über den ESPHome-Einrichtungs-Access-Point oder Improv über USB einrichten. Das Zugangspasswort steht lokal in `config/secrets.yaml`.
 4. Im LAN `http://c-lightsync-<MAC-Endung>.local:8080/` öffnen. Benutzername ist `admin`, Passwort ist das Einrichtungs-AP-Passwort. Alternativ die per DHCP vergebene IP mit Port 8080 verwenden.
 5. Die WLED-Geräte per Suche oder IPv4 hinzufügen und einer Lichtzone zuweisen. In WLED Audio Reactive und **Receive** für den Port der Zone aktivieren. Für Crown und Candyman getrennte Ports einstellen.
 6. Ein Preset wählen und C-LightSync zu den AirPlay-2-Zielen auf dem iPhone hinzufügen. Das Dashboard zeigt Verbindung, Wiedergabe, Spektrum und aktive Controller.

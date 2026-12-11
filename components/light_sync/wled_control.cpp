@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <map>
+#include <mutex>
 #include <tuple>
 #include <vector>
 #include <cstring>
@@ -16,6 +17,12 @@
 namespace esphome::light_sync {
 namespace {
 constexpr size_t MAX_REPLY = 18 * 1024;
+struct CachedCatalog {
+  int64_t fetched;
+  std::string json;
+};
+std::mutex catalog_mutex;
+std::map<std::string, CachedCatalog> catalogs;
 struct Response { std::string body; bool overflow = false; };
 
 esp_err_t response_event(esp_http_client_event_t *event) {
@@ -344,12 +351,14 @@ std::string fetch_wled(const std::string &ip, const char *path, const std::strin
   Response reply;
   esp_http_client_config_t config{};
   config.url = url.c_str();
-  config.timeout_ms = 1050;
+  config.timeout_ms = 2500;
   config.disable_auto_redirect = true;
   config.event_handler = response_event;
+  config.buffer_size = 2048;
   config.user_data = &reply;
   auto handle = esp_http_client_init(&config);
   if (!handle) return {};
+  esp_http_client_set_header(handle, "Connection", "close");
   if (!body.empty()) {
     esp_http_client_set_method(handle, HTTP_METHOD_POST);
     esp_http_client_set_header(handle, "Content-Type", "application/json");
@@ -358,18 +367,40 @@ std::string fetch_wled(const std::string &ip, const char *path, const std::strin
   const auto ret = esp_http_client_perform(handle);
   const int status = esp_http_client_get_status_code(handle);
   esp_http_client_cleanup(handle);
-  if (ret != ESP_OK || status < 200 || status >= 300 || reply.overflow) return {};
+  if (ret != ESP_OK || status < 200 || status >= 300 || reply.overflow) {
+    ESP_LOGW("lightsync", "WLED %s %s: %s, HTTP %d, %u bytes%s", ip.c_str(), path,
+             esp_err_to_name(ret), status, unsigned(reply.body.size()), reply.overflow ? " (limit exceeded)" : "");
+    return {};
+  }
   if (body.empty()) return std::move(reply.body);
   const auto parsed = parse(reply.body);
   return flag(parsed.get(), "success") || field(parsed.get(), "seg") ? std::move(reply.body) : std::string{};
 }
 
 std::string wled_catalog(const std::string &ip) {
-  const auto info = parse(fetch_wled(ip, "/json/info"));
-  const auto effects = parse(fetch_wled(ip, "/json/effects"));
-  const auto meta = parse(fetch_wled(ip, "/json/fxdata"));
-  const auto palettes = parse(fetch_wled(ip, "/json/palettes"));
-  if (str(info.get(), "ver").empty() || !cJSON_IsArray(effects.get())) return {};
+  if (!valid_target(ip)) return {};
+  {
+    std::lock_guard lock(catalog_mutex);
+    const auto item = catalogs.find(ip);
+    if (item != catalogs.end() && esp_timer_get_time() - item->second.fetched < 60000000)
+      return item->second.json;
+  }
+  const auto dictionary = [&ip](const char *path, bool array) -> Json {
+    for (unsigned attempt = 0; attempt < 2; ++attempt) {
+      auto data = parse(fetch_wled(ip, path));
+      if (array ? cJSON_IsArray(data.get()) : cJSON_IsObject(data.get())) return data;
+      if (!attempt) vTaskDelay(pdMS_TO_TICKS(40));
+    }
+    return {};
+  };
+  const auto info = dictionary("/json/info", false);
+  const auto effects = dictionary("/json/effects", true);
+  if (str(info.get(), "ver").empty() || !effects) {
+    ESP_LOGW("lightsync", "WLED %s catalog invalid (info %d, effects %d)", ip.c_str(), bool(info), bool(effects));
+    return {};
+  }
+  const auto meta = dictionary("/json/fxdata", true);
+  const auto palettes = dictionary("/json/palettes", true);
   Json result(cJSON_CreateObject());
   copy_field(result.get(), info.get(), "name");
   copy_field(result.get(), info.get(), "ver");
@@ -391,7 +422,13 @@ std::string wled_catalog(const std::string &ip) {
     cJSON_AddStringToObject(effect, "metadata", details.c_str());
     cJSON_AddItemToArray(filtered, effect);
   }
-  return encode(result.get());
+  const auto encoded = encode(result.get());
+  if (cJSON_GetArraySize(filtered) && !encoded.empty()) {
+    std::lock_guard lock(catalog_mutex);
+    if (catalogs.size() >= 16 && !catalogs.count(ip)) catalogs.erase(catalogs.begin());
+    catalogs[ip] = {esp_timer_get_time(), encoded};
+  }
+  return encoded;
 }
 
 void start_wled_control() {

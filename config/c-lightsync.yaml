@@ -25,6 +25,7 @@ wifi:
   power_save_mode: none
   reboot_timeout: 0s
 captive_portal:
+improv_serial:
 ota:
   - platform: esphome
     password: !secret ota_password
