@@ -16,6 +16,14 @@ inline std::string_view effect_flags(std::string_view metadata) {
   return metadata.substr(0, metadata.find(';'));
 }
 
+inline bool has_intensity_slider(std::string_view metadata) {
+  const size_t marker = metadata.find('@');
+  if (marker != metadata.npos) metadata.remove_prefix(marker + 1);
+  const auto parameters = metadata.substr(0, metadata.find(';'));
+  const size_t comma = parameters.find(',');
+  return comma != parameters.npos && comma + 1 < parameters.size() && parameters[comma + 1] != ',';
+}
+
 inline bool is_audio_effect(std::string_view flags) {
   return flags.find_first_of("vf") != flags.npos;
 }

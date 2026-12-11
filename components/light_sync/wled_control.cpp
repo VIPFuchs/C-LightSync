@@ -8,6 +8,7 @@
 #include <vector>
 #include <cstring>
 #include <esp_http_client.h>
+#include <esp_random.h>
 #include <esp_heap_caps.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
@@ -69,24 +70,63 @@ const cJSON *option(const cJSON *zone, const cJSON *preset, const char *key) {
   return field(preset, key);
 }
 
-Json party_state(const std::string &ip, const cJSON *before, const cJSON *zone, const cJSON *preset) {
-  const auto catalog = wled_catalog(ip);
-  const auto *effects = field(catalog.get(), "effects");
-  const auto *wanted = option(zone, preset, "effect");
-  const cJSON *chosen = nullptr, *item;
+struct EffectChoice { uint32_t epoch; int effect; };
+std::map<std::string, EffectChoice> session_effects;
+std::map<std::string, int> previous_effects;
+
+int volume_intensity() { return (airplay_volume.load() * 255 + 50) / 100; }
+
+int choose_effect(const std::string &ip, const cJSON *effects, const cJSON *wanted,
+                  uint32_t epoch, bool shuffle, bool follows_volume) {
+  const auto already = session_effects.find(ip);
+  const auto previous = previous_effects.find(ip);
+  int fallback = -1, alternative = -1, random_effect = -1;
+  unsigned choices = 0;
+  const cJSON *item;
   cJSON_ArrayForEach(item, effects) {
-    if (!chosen && str(item, "flags").find('2') == std::string::npos) chosen = item;
-    if (cJSON_IsString(wanted) && str(item, "name") == wanted->valuestring) { chosen = item; break; }
+    const int effect = integer(item, "id", -1);
+    if (effect < 0) continue;
+    const bool usable = str(item, "flags").find('2') == std::string::npos;
+    if (usable && fallback < 0) fallback = effect;
+    if (!shuffle && cJSON_IsString(wanted) && str(item, "name") == wanted->valuestring) return effect;
+    if (!shuffle || !usable) continue;
+    if (already != session_effects.end() && already->second.epoch == epoch && already->second.effect == effect)
+      return effect;
+    if (previous != previous_effects.end() && previous->second == effect) continue;
+    if (alternative < 0) alternative = effect;
+    if (follows_volume && !has_intensity_slider(str(item, "metadata"))) continue;
+    if (esp_random() % ++choices == 0) random_effect = effect;
   }
-  if (!chosen) return {};
-  const int effect = integer(chosen, "id", -1);
+  return random_effect >= 0 ? random_effect : alternative >= 0 ? alternative : fallback;
+}
+
+void remember_effect(const std::string &ip, uint32_t epoch, int effect) {
+  const auto already = session_effects.find(ip);
+  if (already != session_effects.end() && already->second.epoch == epoch && already->second.effect == effect) return;
+  session_effects[ip] = {epoch, effect};
+  if (previous_effects.size() >= 32 && !previous_effects.count(ip)) previous_effects.erase(previous_effects.begin());
+  previous_effects[ip] = effect;
+  Json record(cJSON_CreateObject());
+  for (const auto &[address, id] : previous_effects) cJSON_AddNumberToObject(record.get(), address.c_str(), id);
+  write_nvs("last_effects", encode(record.get()));
+}
+
+Json party_state(const std::string &ip, const cJSON *before, const cJSON *zone, const cJSON *preset,
+                 uint32_t epoch, bool shuffle, bool follows_volume, int &effect, int &intensity) {
+  const auto catalog = wled_catalog(ip);
+  effect = choose_effect(ip, field(catalog.get(), "effects"), option(zone, preset, "effect"),
+                         epoch, shuffle, follows_volume);
   if (effect < 0) return {};
+  const auto *configured_intensity = option(zone, preset, "intensity");
+  intensity = follows_volume ? volume_intensity() :
+      cJSON_IsNumber(configured_intensity) ? std::clamp(configured_intensity->valueint, 0, 255) : 128;
   Json result(cJSON_CreateObject());
   cJSON_AddBoolToObject(result.get(), "on", true);
   cJSON_AddNumberToObject(result.get(), "tt", 5);
   const auto *brightness = option(zone, preset, "brightness");
   cJSON_AddNumberToObject(result.get(), "bri", cJSON_IsNumber(brightness) ? std::clamp(brightness->valueint, 1, 255) : 128);
   auto *segments = cJSON_AddArrayToObject(result.get(), "seg");
+  const cJSON *item;
   cJSON_ArrayForEach(item, field(before, "seg")) {
     auto *entry = cJSON_CreateObject();
     copy_field(entry, item, "id");
@@ -105,9 +145,10 @@ Json party_state(const std::string &ip, const cJSON *before, const cJSON *zone, 
       }
     }
     cJSON_AddNumberToObject(entry, "bri", 255);
+    cJSON_AddNumberToObject(entry, "ix", intensity);
     for (const auto &[key, dest, fallback, min, max] :
          {std::tuple{"speed", "sx", 100, 0, 255},
-          {"intensity", "ix", 128, 0, 255}, {"c1", "c1", -1, 0, 255},
+          {"c1", "c1", -1, 0, 255},
           {"c2", "c2", -1, 0, 255}, {"c3", "c3", -1, 0, 31}}) {
       const auto *value = option(zone, preset, key);
       const int requested = cJSON_IsNumber(value) ? value->valueint : fallback;
@@ -134,6 +175,8 @@ struct Saved {
   uint16_t port = 0;
   bool active = false;
   std::string resume;
+  int intensity = -1;
+  bool manual_override = false;
 };
 std::map<std::string, Saved> saved;
 
@@ -171,10 +214,12 @@ bool restore(const std::string &ip, const Saved &record) {
   return bool(fetch_wled(ip, "/json/state", record.before));
 }
 
-bool enter(const std::string &ip, uint16_t port, const cJSON *zone, const cJSON *preset) {
+bool enter(const std::string &ip, uint16_t port, const cJSON *zone, const cJSON *preset,
+           uint32_t epoch, bool shuffle, bool follows_volume) {
   const auto state = fetch_wled(ip, "/json/state");
   if (!state || !cJSON_IsArray(field(state.get(), "seg"))) return false;
-  const auto command = party_state(ip, state.get(), zone, preset);
+  int effect, intensity;
+  const auto command = party_state(ip, state.get(), zone, preset, epoch, shuffle, follows_volume, effect, intensity);
   if (!command) return false;
   auto &record = saved[ip];
   const auto clean = writable_state(state.get());
@@ -193,7 +238,9 @@ bool enter(const std::string &ip, uint16_t port, const cJSON *zone, const cJSON 
   if (after) record.expected = encode(writable_state(after.get()).get());
   record.port = port;
   record.active = true;
+  record.intensity = intensity;
   persist();
+  if (shuffle) remember_effect(ip, epoch, effect);
   return true;
 }
 
@@ -232,16 +279,52 @@ void update_pause(const std::string &ip, Saved &record, bool pause, bool fade) {
   persist();
 }
 
+void update_intensity(const std::string &ip, Saved &record, int target) {
+  if (!record.active || record.manual_override || record.expected.empty() || !record.resume.empty() ||
+      (std::abs(record.intensity - target) < 3 && target != 0 && target != 255) || record.intensity == target)
+    return;
+  const auto current = fetch_wled(ip, "/json/state");
+  auto expected = parse(record.expected);
+  if (!current || !expected) return;
+  const auto clean = writable_state(current.get());
+  if (!cJSON_Compare(clean.get(), expected.get(), true)) {
+    record.manual_override = true;
+    return;
+  }
+  Json change(cJSON_CreateObject());
+  auto *delta = cJSON_AddArrayToObject(change.get(), "seg");
+  cJSON *item;
+  cJSON_ArrayForEach(item, field(expected.get(), "seg")) {
+    auto *entry = cJSON_CreateObject();
+    copy_field(entry, item, "id");
+    cJSON_AddNumberToObject(entry, "ix", target);
+    cJSON_AddItemToArray(delta, entry);
+    cJSON_DeleteItemFromObjectCaseSensitive(item, "ix");
+    cJSON_AddNumberToObject(item, "ix", target);
+  }
+  if (!fetch_wled(ip, "/json/state", encode(change.get()))) return;
+  record.intensity = target;
+  record.expected = encode(expected.get());
+  persist();
+}
+
 bool still_requested() {
   return connected.load() && !suppress_party.load() && (automatic.load() || manual.load());
 }
 
 void controller_task(void *) {
   load_journal();
+  const auto previous = parse(read_nvs("last_effects"));
+  const cJSON *last_effect;
+  cJSON_ArrayForEach(last_effect, previous.get()) {
+    if (last_effect->string && valid_target(last_effect->string) && cJSON_IsNumber(last_effect))
+      previous_effects.emplace(last_effect->string, last_effect->valueint);
+  }
   std::string old_config;
   Json cfg;
   bool party = false;
-  uint64_t next_attempt = 0, next_mqtt = 0, next_health = 0;
+  uint64_t next_attempt = 0, next_mqtt = 0, next_health = 0, next_volume = 0;
+  uint32_t current_epoch = 0;
   bool old_paused = false;
   std::map<std::string, bool> reachability;
   size_t health_cursor = 0;
@@ -251,7 +334,7 @@ void controller_task(void *) {
     bool lighting_changed = false;
     if (changed) {
       auto next = parse(text);
-      const auto lighting_keys = {"zones", "port", "presets", "default_preset"};
+      const auto lighting_keys = {"zones", "port", "presets", "default_preset", "shuffle_effects", "volume_intensity"};
       for (auto *key : lighting_keys)
         lighting_changed |= encode(field(cfg.get(), key)) != encode(field(next.get(), key));
       const bool automatic_changed = flag(cfg.get(), "automatic", true) != flag(next.get(), "automatic", true);
@@ -279,6 +362,14 @@ void controller_task(void *) {
     const auto gap = last ? uint32_t(now / 1000) - last : UINT32_MAX;
     const bool playing = connected.load() && gap < 250;
     playback_active.store(playing);
+    const auto epoch = stream_epoch.load();
+    if (playing && epoch != current_epoch) {
+      current_epoch = epoch;
+      for (auto &[ip, record] : saved) record.active = false;
+      next_attempt = 0;
+    }
+    const bool shuffle = flag(cfg.get(), "shuffle_effects");
+    const bool follows_volume = flag(cfg.get(), "volume_intensity");
     const bool wanted = still_requested() && (playing || (party && gap < 300000));
     if (wanted != party) next_attempt = 0;
     party = wanted;
@@ -314,7 +405,7 @@ void controller_task(void *) {
           cJSON_ArrayForEach(item, field(zone, "devices")) {
             if (!still_requested()) break;
             auto ip = str(item, "ip");
-            if (!saved.count(ip)) enter(ip, port, override_, preset);
+            if (!saved.count(ip)) enter(ip, port, override_, preset, current_epoch, shuffle, follows_volume);
           }
         }
       }
@@ -336,6 +427,14 @@ void controller_task(void *) {
       }
       selected_devices.store(active);
       pending_restores.store(restoring);
+    }
+    if (playing && party && follows_volume && now >= next_volume) {
+      next_volume = now + 650000;
+      const int intensity = volume_intensity();
+      for (auto &[ip, record] : saved) {
+        if (!still_requested()) break;
+        update_intensity(ip, record, intensity);
+      }
     }
     if (!network::is_connected()) reachable_devices.store(0);
     else if (now >= next_health) {

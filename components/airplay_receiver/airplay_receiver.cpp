@@ -897,6 +897,7 @@ void AirPlayReceiver::handle_transport_event(TransportEvent event, const Transpo
       this->state_dirty_ = true;
       break;
     case TRANSPORT_EVENT_VOLUME:
+      esphome::light_sync::set_airplay_volume(transport_volume_db());
       audio_output_set_volume_q15(transport_volume_q15());
       break;
     case TRANSPORT_EVENT_DISCONNECTED:

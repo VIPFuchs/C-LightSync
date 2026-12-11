@@ -120,6 +120,7 @@ esp_err_t get(httpd_req_t *request) {
     cJSON_AddNumberToObject(root.get(), "reachable", reachable_devices.load());
     cJSON_AddNumberToObject(root.get(), "pending_restore", pending_restores.load());
     cJSON_AddNumberToObject(root.get(), "level", frame.smoothed);
+    cJSON_AddNumberToObject(root.get(), "airplay_volume_pct", airplay_volume.load());
     cJSON_AddNumberToObject(root.get(), "bass", frame.bass);
     cJSON_AddBoolToObject(root.get(), "beat", frame.beat);
     cJSON_AddNumberToObject(root.get(), "uptime", esp_timer_get_time() / 1000000);
@@ -210,6 +211,7 @@ esp_err_t post(httpd_req_t *request) {
     if (selected_devices.load() || pending_restores.load()) return invalid(request, "Erst Partymodus beenden und Wiederherstellung abwarten");
     if (uri == "/api/reset") {
       if (!flag(data.get(), "confirm") || !write_nvs("config", "") || !write_nvs("journal", "") ||
+          !write_nvs("last_effects", "") ||
           !global_preferences->reset()) return invalid(request, "Reset konnte nicht abgeschlossen werden");
     }
     send_json(request, R"({"ok":true})");

@@ -17,6 +17,11 @@ int main() {
   assert(is_audio_effect(effect_flags("Speed;;!;2f")));
   assert(!is_audio_effect(effect_flags("!;!,!;!;01")));
   assert(!is_audio_effect(effect_flags("Rainbow")));
+  using esphome::light_sync::has_intensity_slider;
+  assert(has_intensity_slider("Pixels@Fade rate,# of pixels;!,!;!;1v"));
+  assert(has_intensity_slider("!,Sensitivity;!,!;!;1v"));
+  assert(!has_intensity_slider("DJ Light@Speed;;;01f"));
+  assert(!has_intensity_slider("Speed,,# of bands;;;2f"));
   Analyzer analyzer;
   Spectrum out;
   for (const uint32_t rate : {44100U, 48000U}) {

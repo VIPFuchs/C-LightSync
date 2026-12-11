@@ -13,6 +13,8 @@ AirPlay 2 to WLED Bridge für den ESP32-S3 N16R8. Der Empfänger analysiert Musi
 
 Für Einrichtung und OTA das lokale, vertrauenswürdige Netz verwenden. Das Dashboard verwendet HTTP mit Basic-Authentifizierung. WLAN, MQTT und OTA-Zugangsdaten gehören nicht ins Git. Die Firmware enthält das AP- und OTA-Passwort des Builds.
 
+Im Dashboard unter **System** lassen sich zwei Musikoptionen aktivieren. Der individuelle AirPlay-Lautstärkeregler kann die WLED-Effektintensität steuern. Die eingestellte Helligkeit wird dabei nicht verändert. Der Effektwechsel pro Sitzung wählt einen anderen audioreaktiven Effekt. Während einer Pause oder beim Titelwechsel bleibt der Effekt erhalten.
+
 ## Bauen und flashen
 
 Voraussetzungen sind Python 3.12, ESPHome 2026.11.1 und ESP-IDF 5.5.6. Auf einem neuen Rechner zuerst die Umgebung anlegen.

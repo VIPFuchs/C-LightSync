@@ -21,5 +21,6 @@ class Bridge : public Component {
 std::string airplay_name();
 void submit_pcm(const int16_t *stereo, size_t frames, uint32_t rate, int64_t playback_us);
 void set_stream_connected(bool connected);
+void set_airplay_volume(float decibels);
 
 }  // namespace esphome::light_sync

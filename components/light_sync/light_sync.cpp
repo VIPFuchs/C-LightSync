@@ -6,6 +6,7 @@
 #include "esphome/components/network/util.h"
 #include <algorithm>
 #include <cstring>
+#include <cmath>
 #include <mutex>
 #include <new>
 #include <esp_heap_caps.h>
@@ -21,7 +22,8 @@ namespace esphome::light_sync {
 std::atomic<bool> connected{false}, automatic{true}, manual{false}, suppress_party{false}, fading{false}, playback_active{false};
 std::atomic<int> gain_percent{100}, offset_ms{0}, selected_devices{0}, reachable_devices{0}, pending_restores{0};
 std::atomic<bool> use_agc{true};
-std::atomic<uint32_t> last_pcm_ms{0};
+std::atomic<uint32_t> last_pcm_ms{0}, stream_epoch{0};
+std::atomic<int> airplay_volume{20};
 std::array<std::atomic<uint16_t>, 9> ports{};
 
 namespace {
@@ -238,8 +240,14 @@ std::string airplay_name() {
 }
 
 void set_stream_connected(bool value) {
-  connected.store(value);
+  const bool was_connected = connected.exchange(value);
+  if (value && !was_connected) stream_epoch.fetch_add(1);
   if (!value) { last_pcm_ms.store(0); suppress_party.store(false); generation.fetch_add(1); }
+}
+
+void set_airplay_volume(float decibels) {
+  if (std::isfinite(decibels))
+    airplay_volume.store(int(std::lround((std::clamp(decibels, -30.0f, 0.0f) + 30.0f) * 100.0f / 30.0f)));
 }
 
 void submit_pcm(const int16_t *samples, size_t frames, uint32_t rate, int64_t playback_us) {
