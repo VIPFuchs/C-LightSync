@@ -135,13 +135,19 @@ int palette_id(const cJSON *catalog, std::string_view name) {
   return 0;
 }
 
-void add_rgb_color(cJSON *entry, const std::string &hex) {
+int white_value(const cJSON *colors, int slot) {
+  const auto *white = cJSON_GetArrayItem(cJSON_GetArrayItem(colors, slot), 3);
+  return cJSON_IsNumber(white) ? std::clamp(white->valueint, 0, 255) : 0;
+}
+
+void add_rgb_color(cJSON *entry, const std::string &hex, const cJSON *original, bool white) {
   const unsigned rgb = std::strtoul(hex.c_str(), nullptr, 16);
   auto *colors = cJSON_AddArrayToObject(entry, "col");
-  const int primary[] = {int((rgb >> 16) & 255), int((rgb >> 8) & 255), int(rgb & 255), 0};
+  int primary[] = {int((rgb >> 16) & 255), int((rgb >> 8) & 255), int(rgb & 255), white ? white_value(original, 0) : 0};
   const int black[] = {0, 0, 0, 0};
   cJSON_AddItemToArray(colors, cJSON_CreateIntArray(primary, 4));
   cJSON_AddItemToArray(colors, cJSON_CreateIntArray(black, 4));
+  primary[3] = white ? white_value(original, 2) : 0;
   cJSON_AddItemToArray(colors, cJSON_CreateIntArray(primary, 4));
 }
 
@@ -197,13 +203,19 @@ Json party_state(const std::string &ip, const cJSON *before, const cJSON *zone, 
       if (cJSON_IsBool(v)) cJSON_AddBoolToObject(entry, key, cJSON_IsTrue(v));
     }
     if (valid_rgb(color)) {
-      add_rgb_color(entry, color);
+      add_rgb_color(entry, color, field(item, "col"), live.white);
     } else if (auto *colors = cJSON_Duplicate(field(item, "col"), true)) {
       if (random_cycle && cJSON_GetArraySize(colors) >= 2) {
         // Effects like Freqmap blend toward slot 2 while fading their pixels.
         constexpr int black[] = {0, 0, 0, 0};
         auto *background = cJSON_CreateIntArray(black, 4);
         if (!cJSON_ReplaceItemInArray(colors, 1, background)) cJSON_Delete(background);
+      }
+      if (!live.white) {
+        cJSON *slot;
+        cJSON_ArrayForEach(slot, colors) {
+          if (auto *white = cJSON_GetArrayItem(slot, 3)) cJSON_SetNumberValue(white, 0);
+        }
       }
       cJSON_AddItemToObject(entry, "col", colors);
     }

@@ -313,6 +313,7 @@ void Bridge::setup() {
     this->mark_failed();
     return;
   }
+  init_live_look();
   init_ui(this);
   start_wled_control();
 }

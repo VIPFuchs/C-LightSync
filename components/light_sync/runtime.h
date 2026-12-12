@@ -25,7 +25,9 @@ std::string airplay_name();
 struct LiveLook {
   std::string effect, palette, color;
   unsigned revision = 0;
+  bool white = false;
 };
+void init_live_look();
 LiveLook live_look(unsigned playing_epoch = 0);
 bool set_live_look(const cJSON *patch);
 bool valid_rgb(std::string_view value);

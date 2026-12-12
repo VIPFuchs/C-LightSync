@@ -47,6 +47,8 @@ bool valid_rgb(std::string_view value) {
   return value.size() == 6 && value.find_first_not_of("0123456789abcdefABCDEF") == value.npos;
 }
 
+void init_live_look() { look.white = read_nvs("white_ch") == "1"; }
+
 LiveLook live_look(unsigned playing_epoch) {
   std::lock_guard lock(live_mutex);
   if (playing_epoch && !look.effect.empty()) {
@@ -62,6 +64,11 @@ LiveLook live_look(unsigned playing_epoch) {
 bool set_live_look(const cJSON *patch) {
   std::lock_guard lock(live_mutex);
   LiveLook next = flag(patch, "clear") ? LiveLook{} : look;
+  next.white = look.white;
+  if (const auto *white = field(patch, "white")) {
+    if (!cJSON_IsBool(white)) return false;
+    next.white = cJSON_IsTrue(white);
+  }
   for (const auto &[name, value] : {std::pair{"effect", &next.effect}, {"palette", &next.palette}, {"color", &next.color}}) {
     if (const auto *item = field(patch, name)) {
       if (!cJSON_IsString(item)) return false;
@@ -69,6 +76,7 @@ bool set_live_look(const cJSON *patch) {
       if (value->size() > 64 || (value == &next.color && !value->empty() && !valid_rgb(*value))) return false;
     }
   }
+  if (next.white != look.white && !write_nvs("white_ch", next.white ? "1" : "0")) return false;
   if (field(patch, "effect") || flag(patch, "clear"))
     effect_epoch = playback_active.load() ? stream_epoch.load() : 0;
   next.revision = look.revision + 1;

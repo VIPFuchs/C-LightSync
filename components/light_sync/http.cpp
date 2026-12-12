@@ -91,6 +91,7 @@ esp_err_t send_live_look(httpd_req_t *request) {
   cJSON_AddStringToObject(response.get(), "color", look.color.c_str());
   cJSON_AddNumberToObject(response.get(), "revision", look.revision);
   cJSON_AddBoolToObject(response.get(), "bass", bass_strobe_enabled());
+  cJSON_AddBoolToObject(response.get(), "white", look.white);
   return send_json(request, encode(response.get()));
 }
 
@@ -238,7 +239,7 @@ esp_err_t post(httpd_req_t *request) {
     if (selected_devices.load() || pending_restores.load()) return invalid(request, "Erst Partymodus beenden und Wiederherstellung abwarten");
     if (uri == "/api/reset") {
       if (!flag(data.get(), "confirm") || !write_nvs("config", "") || !write_nvs("journal", "") ||
-          !write_nvs("last_effects", "") ||
+          !write_nvs("last_effects", "") || !write_nvs("white_ch", "") ||
           !global_preferences->reset()) return invalid(request, "Reset konnte nicht abgeschlossen werden");
     }
     send_json(request, R"({"ok":true})");

@@ -19,6 +19,8 @@ Im Dashboard unter **System** lassen sich zwei Musikoptionen aktivieren. Der ind
 
 Effekt, Farbpalette und eigene RGB-Farbe lassen sich während des Partymodus direkt auswählen. Die Live-Auswahl ist temporär. Mit „Live-Auswahl übernehmen“ und „Preset speichern“ wird sie im ausgewählten Preset oder in dessen ausgewählter Zone abgelegt. Ohne eigene Farbe oder explizite Palette nutzt die Firmware **Random Cycle** für Effekte mit Palettenunterstützung ohne vorgegebene Palette. Andere Effekte behalten ihre eigene Farbgebung.
 
+Mit **Weißkanal** können die dedizierten Weißanteile der WLED-Farben im Partymodus freigegeben werden. Die Einstellung ist standardmäßig aus und wird gespeichert.
+
 Der Strobe-Taster löst einen kurzen Blitz aus. Der Bass-Strobe-Modus löst während der Musikwiedergabe kurze Blitze auf erkannten Bassimpulsen aus. Zwischen zwei Blitzen liegen mindestens 500 ms. Beide verwenden den WLED-Realtime-Empfang im lokalen Netzwerk.
 
 ## Bauen und flashen
