@@ -83,6 +83,17 @@ esp_err_t discover(httpd_req_t *request) {
   return send_json(request, encode(array.get()));
 }
 
+esp_err_t send_live_look(httpd_req_t *request) {
+  const auto look = live_look();
+  Json response(cJSON_CreateObject());
+  cJSON_AddStringToObject(response.get(), "effect", look.effect.c_str());
+  cJSON_AddStringToObject(response.get(), "palette", look.palette.c_str());
+  cJSON_AddStringToObject(response.get(), "color", look.color.c_str());
+  cJSON_AddNumberToObject(response.get(), "revision", look.revision);
+  cJSON_AddBoolToObject(response.get(), "bass", bass_strobe_enabled());
+  return send_json(request, encode(response.get()));
+}
+
 esp_err_t get(httpd_req_t *request) {
   if (!valid_web_host(request)) return httpd_resp_send_err(request, HTTPD_403_FORBIDDEN, "Dashboard-Adresse ungültig");
   const std::string uri = request->uri;
@@ -92,6 +103,7 @@ esp_err_t get(httpd_req_t *request) {
     return httpd_resp_send(request, DASHBOARD, sizeof(DASHBOARD) - 1);
   }
   if (uri == "/api/discover") return discover(request);
+  if (uri == "/api/live") return send_live_look(request);
   if (uri.starts_with("/api/catalog?")) {
     char query[80], ip[24];
     if (httpd_req_get_url_query_str(request, query, sizeof(query)) != ESP_OK ||
@@ -125,6 +137,8 @@ esp_err_t get(httpd_req_t *request) {
     cJSON_AddNumberToObject(root.get(), "pending_restore", pending_restores.load());
     cJSON_AddNumberToObject(root.get(), "level", frame.smoothed);
     cJSON_AddNumberToObject(root.get(), "airplay_volume_pct", airplay_volume.load());
+    cJSON_AddNumberToObject(root.get(), "live_revision", live_look().revision);
+    cJSON_AddBoolToObject(root.get(), "bass_strobe", bass_strobe_enabled());
     cJSON_AddNumberToObject(root.get(), "bass", frame.bass);
     cJSON_AddBoolToObject(root.get(), "beat", frame.beat);
     cJSON_AddNumberToObject(root.get(), "uptime", esp_timer_get_time() / 1000000);
@@ -191,7 +205,16 @@ esp_err_t post(httpd_req_t *request) {
   if (uri == "/api/ota") return ota_upload(request);
   const auto data = parse(body(request));
   if (!cJSON_IsObject(data.get())) return invalid(request, "JSON-Objekt erforderlich");
-  if (uri == "/api/config") {
+  if (uri == "/api/live") {
+    if (!set_live_look(data.get())) return invalid(request, "Live-Auswahl ungültig");
+    return send_live_look(request);
+  } else if (uri == "/api/strobe") {
+    const auto *bass = field(data.get(), "bass");
+    if (bass && !cJSON_IsBool(bass)) return invalid(request, "bass benötigt true oder false");
+    if (bass) set_bass_strobe(cJSON_IsTrue(bass));
+    if (flag(data.get(), "pulse")) request_strobe();
+    return send_live_look(request);
+  } else if (uri == "/api/config") {
     auto *mqtt = cJSON_GetObjectItemCaseSensitive(data.get(), "mqtt");
     if (cJSON_IsObject(mqtt) && !field(mqtt, "password")) {
       const auto old = parse(config_text());

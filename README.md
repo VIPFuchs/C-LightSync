@@ -15,6 +15,12 @@ Für Einrichtung und OTA das lokale, vertrauenswürdige Netz verwenden. Das Dash
 
 Im Dashboard unter **System** lassen sich zwei Musikoptionen aktivieren. Der individuelle AirPlay-Lautstärkeregler kann die WLED-Effektintensität steuern. Die eingestellte Helligkeit wird dabei nicht verändert. Der Effektwechsel pro Sitzung wählt einen anderen audioreaktiven Effekt. Während einer Pause oder beim Titelwechsel bleibt der Effekt erhalten.
 
+## Live-Steuerung
+
+Effekt, Farbpalette und eigene RGB-Farbe lassen sich während des Partymodus direkt auswählen. Die Live-Auswahl ist temporär. Mit „Live-Auswahl übernehmen“ und „Preset speichern“ wird sie im ausgewählten Preset oder in dessen ausgewählter Zone abgelegt. Ohne eigene Farbe oder explizite Palette nutzt die Firmware **Random Cycle** für Effekte mit Palettenunterstützung ohne vorgegebene Palette. Andere Effekte behalten ihre eigene Farbgebung.
+
+Der Strobe-Taster löst einen kurzen Blitz aus. Der Bass-Strobe-Modus löst während der Musikwiedergabe kurze Blitze auf erkannten Bassimpulsen aus. Zwischen zwei Blitzen liegen mindestens 500 ms. Beide verwenden den WLED-Realtime-Empfang im lokalen Netzwerk.
+
 ## Bauen und flashen
 
 Voraussetzungen sind Python 3.12, ESPHome 2026.11.1 und ESP-IDF 5.5.6. Auf einem neuen Rechner zuerst die Umgebung anlegen.

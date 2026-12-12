@@ -103,7 +103,10 @@ void analyzer_task(void *) {
       value = pending[head].value;
       head = (head + 1) % pending.size(); --count; ready = true;
     }
-    if (sock < 0 || !connected.load()) continue;
+    if (sock < 0) continue;
+    service_strobe(sock, now, connected.load() && playback_active.load() && selected_devices.load() > 0 &&
+                              ready && !fading.load() && value.beat);
+    if (!connected.load()) continue;
     if (ready && !fading.load()) send_frame(sock, value);
     if (fading.load() && now >= next_fade) {
       next_fade = now + 25000;

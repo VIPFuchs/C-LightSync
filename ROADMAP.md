@@ -17,8 +17,8 @@ Die Phasen beschreiben den Firmwarestand. Ein Hardwaretest ist jeweils zusätzli
 
 ## Ergebnis des Builds 0.1.0
 
-- ESPHome 2026.11.1 und ESP-IDF 5.5.6. Erfolgreich kompiliert am 11.12.2026 um 19:47 Uhr.
-- App-Image 1.307.568 Byte. Statischer RAM 128.479 von 341.760 Byte. Die FFT-Arbeitsdaten werden beim Start im PSRAM angelegt.
+- ESPHome 2026.11.1 und ESP-IDF 5.5.6. Erfolgreich kompiliert am 12.12.2026 um 16:38 Uhr.
+- App-Image 1.314.896 Byte. Statischer RAM 128.831 von 341.760 Byte. Die FFT-Arbeitsdaten werden beim Start im PSRAM angelegt.
 - ESP32-S3-Header, 16-MB-Flashprofil, Factory-Partitionslayout und eingebetteter OTA-Digest geprüft.
 - Hosttests für Stille, vier Frequenzen bei 44,1 und 48 kHz, Beat-Erkennung, WLED-Effektflags und den 44-Byte-Paketvektor bestanden. JavaScript-Syntaxprüfung bestanden.
 - Auf dem separaten N16R8 (COM9, 16 MB Flash und 8 MB PSRAM) per USB geflasht und Flash-Hash bestätigt. Serielle Startprüfung bestätigt Dashboard auf TCP 80 sowie AirPlay- und RAOP-Dienste. Improv über USB und Dashboard-OTA auf diesem separaten Board ebenfalls geprüft. Der JBL-ESP wurde nicht geflasht.
@@ -28,3 +28,5 @@ Die Phasen beschreiben den Firmwarestand. Ein Hardwaretest ist jeweils zusätzli
 - Ground: Lautstärke auf WLED-Intensität und pro Sitzung wechselnde Audioeffekte über Dashboard-Optionen aktiviert. Bei gleichem Stream bleibt der gewählte Effekt bestehen.
 
 - Ground: Das Webinterface ist im lokalen WLAN auf TCP 80 ohne Anmeldung erreichbar. Zugriff, Speichern der Konfiguration und weitere AirPlay-Ankündigung nach OTA geprüft. Das ESPHome-Einrichtungsportal nutzt TCP 80 während das Gerät noch nicht mit dem WLAN verbunden ist.
+
+- Ground: Live-Effekt- und Farbauswahl getrennt vom Preset-Editor, Random Cycle als Palette für geeignete Effekte ohne eigene Vorgabe sowie Strobe-Taster und Bass-Strobe ergänzt. OTA, Dashboard-API und manueller UDP-Realtime-Blitz am WLED-Controller geprüft.

@@ -24,6 +24,24 @@ inline bool has_intensity_slider(std::string_view metadata) {
   return comma != parameters.npos && comma + 1 < parameters.size() && parameters[comma + 1] != ',';
 }
 
+inline bool has_palette_control(std::string_view metadata) {
+  const size_t marker = metadata.find('@');
+  if (marker != metadata.npos) metadata.remove_prefix(marker + 1);
+  for (int field = 0; field < 2; ++field) {
+    const auto next = metadata.find(';');
+    if (next == metadata.npos) return false;
+    metadata.remove_prefix(next + 1);
+  }
+  return !metadata.empty() && metadata.front() != ';';
+}
+
+inline bool has_optimized_palette(std::string_view metadata) {
+  const auto pos = metadata.find("pal=");
+  if (pos == metadata.npos) return false;
+  const auto value = metadata.substr(pos + 4);
+  return !value.empty() && value.substr(0, value.find_first_of(",;")) != "0";
+}
+
 inline bool is_audio_effect(std::string_view flags) {
   return flags.find_first_of("vf") != flags.npos;
 }

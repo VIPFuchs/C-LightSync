@@ -22,3 +22,9 @@ WLED wird über `_wled._tcp` gesucht. `/json/info`, `/json/effects`, `/json/fxda
 - [Offizieller WLED-JSON-Vertrag](https://kno.wled.ge/interfaces/json-api/)
 - [Offizielle Sound-Sync-Dokumentation](https://kno.wled.ge/interfaces/udp-realtime/#udp-sound-sync-v2-v2)
 - [44-Byte-Paket im WLED-Quellcode](https://github.com/wled/WLED/blob/main/usermods/audioreactive_v1/audio_reactive.cpp)
+
+## Strobe
+
+Die Firmware sendet kurze weiße DNRGB-Realtime-Frames per UDP direkt an die aktivierten WLED-Geräte. Port und LED-Anzahl stammen aus `/json/info`. Nach 85 ms beendet ein UDP-Frame mit Timeout 0 die Realtime-Anzeige. Ohne Abschluss-Frame beendet WLED sie nach einer Sekunde. Die normale Effektkonfiguration wird dabei nicht überschrieben. In WLED muss der UDP-Realtime-Empfang eingeschaltet sein.
+
+- [WLED UDP Realtime](https://kno.wled.ge/interfaces/udp-realtime/)

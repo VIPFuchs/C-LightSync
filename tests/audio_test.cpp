@@ -22,6 +22,13 @@ int main() {
   assert(has_intensity_slider("!,Sensitivity;!,!;!;1v"));
   assert(!has_intensity_slider("DJ Light@Speed;;;01f"));
   assert(!has_intensity_slider("Speed,,# of bands;;;2f"));
+  using esphome::light_sync::has_palette_control;
+  using esphome::light_sync::has_optimized_palette;
+  assert(has_palette_control("Noisemeter@Fade rate,Width;!,!;!;1v;ix=128"));
+  assert(!has_optimized_palette("Fade rate,Width;!,!;!;1v;ix=128"));
+  assert(!has_optimized_palette("Speed;!;!;1v;pal=0,ix=128"));
+  assert(has_optimized_palette("Speed;!;!;1v;pal=17,ix=128"));
+  assert(!has_palette_control("Speed,Sound effect;;;01f;m12=2"));
   Analyzer analyzer;
   Spectrum out;
   for (const uint32_t rate : {44100U, 48000U}) {

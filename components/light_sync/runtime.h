@@ -22,6 +22,19 @@ bool update_config(const std::string &text);
 bool valid_target(const std::string &ip);
 std::string device_id();
 std::string airplay_name();
+struct LiveLook {
+  std::string effect, palette, color;
+  unsigned revision = 0;
+};
+LiveLook live_look(unsigned playing_epoch = 0);
+bool set_live_look(const cJSON *patch);
+bool valid_rgb(std::string_view value);
+bool bass_strobe_enabled();
+void set_bass_strobe(bool enabled);
+void request_strobe();
+void clear_strobe_targets();
+void set_strobe_target(const std::string &ip, int port, int pixels);
+void service_strobe(int socket, uint64_t now, bool bass_beat);
 std::string local_url();
 
 extern std::atomic<bool> connected, automatic, manual, suppress_party, fading, playback_active;
