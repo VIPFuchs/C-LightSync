@@ -165,6 +165,7 @@ Json party_state(const std::string &ip, const cJSON *before, const cJSON *zone, 
     else palette = "Default";
   }
   const int palette_number = palette_id(catalog.get(), palette);
+  const bool random_cycle = palette_number > 0 && (palette == "Random Cycle" || palette == "* Random Cycle");
   const auto *configured_intensity = option(zone, preset, "intensity");
   intensity = follows_volume ? volume_intensity() :
       cJSON_IsNumber(configured_intensity) ? std::clamp(configured_intensity->valueint, 0, 255) : 128;
@@ -195,8 +196,17 @@ Json party_state(const std::string &ip, const cJSON *before, const cJSON *zone, 
       const auto *v = option(zone, preset, key);
       if (cJSON_IsBool(v)) cJSON_AddBoolToObject(entry, key, cJSON_IsTrue(v));
     }
-    if (valid_rgb(color)) add_rgb_color(entry, color);
-    else copy_field(entry, item, "col");
+    if (valid_rgb(color)) {
+      add_rgb_color(entry, color);
+    } else if (auto *colors = cJSON_Duplicate(field(item, "col"), true)) {
+      if (random_cycle && cJSON_GetArraySize(colors) >= 2) {
+        // Effects like Freqmap blend toward slot 2 while fading their pixels.
+        constexpr int black[] = {0, 0, 0, 0};
+        auto *background = cJSON_CreateIntArray(black, 4);
+        if (!cJSON_ReplaceItemInArray(colors, 1, background)) cJSON_Delete(background);
+      }
+      cJSON_AddItemToObject(entry, "col", colors);
+    }
     cJSON_AddItemToArray(segments, entry);
   }
   return cJSON_GetArraySize(segments) ? std::move(result) : Json{};
