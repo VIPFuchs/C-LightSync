@@ -46,6 +46,7 @@ Vor Upload den COM-Port des separaten N16R8 zuordnen. Ist vorher andere Firmware
 
 Für OTA im Dashboard die OTA-Datei auswählen. Alternativ mit bestehender C-LightSync-Partitionierung `esphome upload config/c-lightsync.yaml --device <Host-oder-IP>` verwenden. Der normale Betrieb benötigt weder Home Assistant noch MQTT. Internetzugriff wird beim erstmaligen Auflösen der Build-Abhängigkeiten gebraucht.
 
+- [Weiterarbeiten und wiederherstellen](RESUME_HERE.md)
 - [Architektur und Projektauswahl](ARCHITECTURE.md)
 - [Entwicklungsstand](ROADMAP.md)
 - [WLED-Sound-Sync und JSON API](docs/WLED.md)

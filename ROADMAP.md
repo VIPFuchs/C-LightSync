@@ -12,13 +12,13 @@ Die Phasen beschreiben den Firmwarestand. Ein Hardwaretest ist jeweils zusätzli
 | 6 Webinterface | Dashboard auf dem ESP, Gerätesuche, Zonen, Effektparameter, Diagnose und Zugriff ohne Anmeldung im LAN implementiert. |
 | 7 Presets | Persistente Presets, Zonen-Overrides, Import/Export und Auswahl während des Streams implementiert. |
 | 8 MQTT | Discovery, Status, Schalter, Preset/Effekt/Palette, Regler und Neustart implementiert. HA-End-to-End-Test offen. |
-| 9 Konfiguration und OTA | WLAN-Captive-Portal, gesicherte Einstellungen, OTA per Dashboard oder ESPHome, Neustart und Werksreset implementiert. USB-Flash und Boot auf einem separaten N16R8 geprüft. WLAN-Einrichtung und OTA-Hardwaretest offen. |
+| 9 Konfiguration und OTA | WLAN-Captive-Portal, gesicherte Einstellungen, OTA per Dashboard oder ESPHome, Neustart und Werksreset implementiert. USB-Flash und Boot auf einem separaten N16R8 geprüft. USB-WLAN-Einrichtung und Dashboard-OTA auf Ground geprüft. |
 | 10 Integration | Build und Hosttests separat protokolliert. Multiroom, zwei Instanzen, LED-Reaktion, Strombedarf und Langzeitausführung sind auf Hardware zu prüfen. |
 
 ## Ergebnis des Builds 0.1.0
 
-- ESPHome 2026.11.1 und ESP-IDF 5.5.6. Erfolgreich kompiliert am 12.12.2026 um 16:38 Uhr.
-- App-Image 1.314.896 Byte. Statischer RAM 128.831 von 341.760 Byte. Die FFT-Arbeitsdaten werden beim Start im PSRAM angelegt.
+- ESPHome 2026.11.1 und ESP-IDF 5.5.6. Erfolgreich kompiliert am 12.12.2026 um 17:06 Uhr.
+- App-Image 1.315.824 Byte. Statischer RAM 128.847 von 341.760 Byte. Die FFT-Arbeitsdaten werden beim Start im PSRAM angelegt.
 - ESP32-S3-Header, 16-MB-Flashprofil, Factory-Partitionslayout und eingebetteter OTA-Digest geprüft.
 - Hosttests für Stille, vier Frequenzen bei 44,1 und 48 kHz, Beat-Erkennung, WLED-Effektflags und den 44-Byte-Paketvektor bestanden. JavaScript-Syntaxprüfung bestanden.
 - Auf dem separaten N16R8 (COM9, 16 MB Flash und 8 MB PSRAM) per USB geflasht und Flash-Hash bestätigt. Serielle Startprüfung bestätigt Dashboard auf TCP 80 sowie AirPlay- und RAOP-Dienste. Improv über USB und Dashboard-OTA auf diesem separaten Board ebenfalls geprüft. Der JBL-ESP wurde nicht geflasht.
@@ -30,3 +30,5 @@ Die Phasen beschreiben den Firmwarestand. Ein Hardwaretest ist jeweils zusätzli
 - Ground: Das Webinterface ist im lokalen WLAN auf TCP 80 ohne Anmeldung erreichbar. Zugriff, Speichern der Konfiguration und weitere AirPlay-Ankündigung nach OTA geprüft. Das ESPHome-Einrichtungsportal nutzt TCP 80 während das Gerät noch nicht mit dem WLAN verbunden ist.
 
 - Ground: Live-Effekt- und Farbauswahl getrennt vom Preset-Editor, Random Cycle als Palette für geeignete Effekte ohne eigene Vorgabe sowie Strobe-Taster und Bass-Strobe ergänzt. OTA, Dashboard-API und manueller UDP-Realtime-Blitz am WLED-Controller geprüft.
+
+- Ground: Freqmap mit Random Cycle und neutralem Hintergrund live geprüft. Der abschaltbare Weißkanal steht auf Aus und bleibt gespeichert. Während AirPlay-Wiedergabe meldeten alle vier WLED-Segmente den Weißwert 0. Lokal gesicherte Konfiguration und Wiederaufnahme siehe [RESUME_HERE.md](RESUME_HERE.md).
