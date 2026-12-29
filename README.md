@@ -2,6 +2,12 @@
 
 AirPlay 2 to WLED Bridge für den ESP32-S3 N16R8. Der Empfänger analysiert Musik digital und sendet Audio-Sync-Daten an WLED. Der ESP braucht keinen Lautsprecher, DAC und kein Mikrofon. JBL Crown Edition ist ein separates Projekt.
 
+## Status und Lizenz
+
+Diese Version enthält den ESP32-S3-Quellcode (Entwicklungsstand). Die Container-Variante ist noch nicht Teil dieses Repositories. Eine vorgefertigte Firmware wird hier nicht angeboten; bitte mit eigenen Zugangsdaten bauen.
+
+Die AirPlay-Empfangsschicht basiert auf dem nichtkommerziell lizenzierten ESPHome-Port [henriklied/esphome-airplay2, Stand 27.11.2026](https://github.com/henriklied/esphome-airplay2/tree/d685a40e25abf010cbf644c0ce03ce0118b7175a). Seine [Lizenz](https://github.com/henriklied/esphome-airplay2/blob/d685a40e25abf010cbf644c0ce03ce0118b7175a/LICENSE) und die Urheberhinweise bleiben erhalten. Das ursprüngliche Projekt [rbouteiller/airplay-esp32](https://github.com/rbouteiller/airplay-esp32) verwendet seit 20.09.2026 GPL-3.0-or-later mit einer zusätzlichen Ausnahme; die hier verwendete Portierung wird nicht automatisch umlizenziert. Es gelten die [Lizenz dieses Repositories](LICENSE) und die [Hinweise zu Drittkomponenten](docs/PORT-NOTICES.md). Nur nichtkommerzielle Nutzung und Weitergabe.
+
 ## Inbetriebnahme
 
 1. Einen separaten **ESP32-S3 N16R8** mit 16 MB Flash und 8 MB Octal-PSRAM per USB verbinden.
@@ -21,7 +27,7 @@ Effekt, Farbpalette und eigene RGB-Farbe lassen sich während des Partymodus dir
 
 Mit **Weißkanal** können die dedizierten Weißanteile der WLED-Farben im Partymodus freigegeben werden. Die Einstellung ist standardmäßig aus und wird gespeichert.
 
-Der Strobe-Taster löst einen kurzen Blitz aus. Der Bass-Strobe-Modus löst während der Musikwiedergabe kurze Blitze auf erkannten Bassimpulsen aus. Zwischen zwei Blitzen liegen mindestens 500 ms. Beide verwenden den WLED-Realtime-Empfang im lokalen Netzwerk.
+Der Strobe-Taster löst einen kurzen Blitz aus. Der Bass-Strobe-Modus löst während der Musikwiedergabe kurze Blitze auf erkannten Bassimpulsen aus. Zwischen zwei Blitzen liegen mindestens 500 ms. Beide verwenden den WLED-Realtime-Empfang im lokalen Netzwerk. Stroboskop-Effekte können bei lichtempfindlichen Personen gesundheitliche Beschwerden auslösen; bei entsprechenden Risiken deaktiviert lassen.
 
 ## Bauen und flashen
 
